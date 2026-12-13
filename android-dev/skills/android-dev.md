@@ -59,17 +59,11 @@ Run `bash $PREFIX/share/antigem-android/android-setup.sh status` (it prints `key
 | `node ndk` | React Native / Expo apps (React Native compiles C++) |
 | `adb` | installing and starting apps from the terminal, logcat |
 
-If the script itself is missing, nothing is set up yet. If something you need says `no`:
-
-- Tell the user exactly what is missing and the easiest fix: **"Open Settings → Android Development and install
-  Kotlin / Java (and Flutter or React Native)."** The page installs everything with buttons and can build a test app.
-- Or offer to install it from the terminal: read `setup.md` and follow it. **Ask first**: Kotlin / Java needs about
-  1 GB, Flutter about 1.6 GB more, React Native about 1.8 GB more (Node.js + the NDK), and each takes 5–20 minutes.
-
-Never assume x86 tools work: Google's Linux SDK tools are x86_64 builds and this phone is arm64. The setup replaces
-every one that builds need: aapt2 and adb with Termux's arm64 builds, the NDK's compilers with Ubuntu's arm64 LLVM,
-and Flutter's and Hermes' release compilers run through qemu (`setup.md` explains each). See `troubleshooting.md`
-when a tool says `not found` or `Exec format error`.
+The status also lists individual package revisions with `package_api=2`. Check the module requirements even when
+`sdk=yes` and `ndk=yes`. For Ubuntu chroot paths and for a missing installer, read `setup.md`. Ask the user
+to review the exact packages, licenses and any migration in Settings → Android Development before installing.
+The launcher supports a per-build `ADEV_JAVA_VERSION`. Keep the project's NDK and SDK versions.
+On ARM64 verify that the host programs run. See `troubleshooting.md` for unavailable releases.
 
 ## 2. Where projects go
 
@@ -89,8 +83,9 @@ when a tool says `not found` or `Exec format error`.
 Then install it (`run-on-phone.md`): `adb install -r <apk>` when adb is connected, else `termux-open <apk>`
 opens Android's installer for the user to confirm.
 
-An existing project (cloned, or from the user) builds the same way, as long as it is in the Termux home. Its
-first build may need SDK platforms it targets; Gradle downloads them by itself (the licenses are accepted).
+For an existing project, review its Android SDK, Build-Tools, NDK, CMake and JDK requirements first.
+Use Settings → Android Development to select missing packages. The current `adev` launcher disables automatic
+SDK and Java toolchain provisioning. A first build can still fetch Gradle distributions, plugins and libraries.
 
 ## 4. Work economically
 

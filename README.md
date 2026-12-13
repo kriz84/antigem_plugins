@@ -72,19 +72,21 @@ android-dev/
       setup.md  kotlin-compose.md  flutter.md  react-native.md  run-on-phone.md  troubleshooting.md
       scripts/              ← downloaded by the app (Settings → Android Development) and runnable by agents
         files.json          ← version + file list the app downloads
-        android-setup.sh    ← modular installer: container base java sdk launcher flutter node ndk adb, test, gradle-dist …
+        android-setup.sh    ← modular installer with explicit package IDs
+        android-toolchain.sh ← ARM64 NDK, Java and CMake helpers
+        adev-chroot         ← runs commands directly in Ubuntu
         adev                ← runs a command in the container with Java, the SDK, Gradle, Flutter, Node on PATH
         adev-new            ← creates a hello-world Compose / Flutter / React Native project
 ```
 
-The app downloads `scripts/` into `$PREFIX/share/antigem-android/` and every install button runs
-`android-setup.sh <step>`; the test builds run `android-setup.sh test compose|flutter|rn`. Releasing works as for
-REA: raise `scripts/files.json`'s version when scripts change, and `manifest.json` + `antigem-plugins.json` when
-anything changes.
+The app downloads `scripts/` into `$PREFIX/share/antigem-android/`. Version 1.2.0 introduces `packageApi` 2
+for reviewed, multi-version installs. See [setup](android-dev/skills/android-dev/setup.md) for the chroot,
+the `packages` command and migration. Run `bash android-dev/tests/test-packages.sh` for offline regression tests.
+Update `scripts/files.json`, `manifest.json` and `antigem-plugins.json` together for script changes.
 
 The template's versions are pinned in `adev-new` (tested on a phone); `adev-new compose … --latest` tries the
 newest ones of the same major versions. When updating the pins, build the template once on a phone
-(`android-setup.sh test compose`).
+(`android-setup.sh test compose --confirm-build`).
 
 ## Browser Automation
 

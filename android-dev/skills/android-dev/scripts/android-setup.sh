@@ -3,8 +3,8 @@
 # Ubuntu. AntiGem's Settings → Android Development runs these steps; you (or an agent) can run them in the terminal.
 #
 #   bash android-setup.sh help                list the steps
-#   bash android-setup.sh kotlin              everything for Kotlin / Java / Compose apps
-#   bash android-setup.sh container base java any steps, in the order given
+#   bash android-setup.sh packages ...        install a reviewed list of SDK package IDs
+#   bash android-setup.sh container base      any steps, in the order given
 #
 # It shares the 'ubuntu' container (and Java 21 and Node.js) with REA, so nothing is installed twice.
 # Source: antigem_plugins/android-dev/skills/android-dev/scripts/ (AntiGem downloads it into $PREFIX/share/antigem-android/).
@@ -41,7 +41,9 @@ esac
 C="${ADEV_CONTAINER:-ubuntu}"
 IMAGE="${ADEV_IMAGE:-ubuntu:24.04}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FILES="files.json android-setup.sh adev adev-new adev-chroot"
+FILES="files.json android-setup.sh android-toolchain.sh adev adev-new adev-chroot"
+# shellcheck source=android-toolchain.sh
+source "$HERE/android-toolchain.sh" || die "Update all Android setup files together."
 if [ "$RUNTIME" = chroot ]; then
     [ "$(id -u)" = 0 ] || die "In the Ubuntu chroot this script runs as root: sudo env ANTIGEM_RUNTIME=chroot bash $0 ${*:-help}"
     U="${ANTIGEM_USER:-${SUDO_USER:-}}"
@@ -78,20 +80,11 @@ else
 fi
 NODE_MAJOR=24
 NVM_VERSION=v0.40.3
-# android-37.0: the Compose template (current AndroidX needs compileSdk 37); android-36: Flutter's and React Native's
-SDK_PLATFORMS="${ADEV_PLATFORMS:-android-37.0 android-36}"
-SDK_BUILD_TOOLS="${ADEV_BUILD_TOOLS:-36.0.0}"
-# Command-line tools 21.0: the last build whose sdkmanager is Java. From 22.0 on it is a wrapper around a native
-# 'android' binary that Google builds for x86_64 only.
-CMDLINE_TOOLS="${ADEV_CMDLINE_TOOLS:-15641748}"
-STRIP_NDK_VERSION=28.2.13676358
-# The NDK the ndk step prepares (its LLVM must exist in Ubuntu 24.04: r27 = 18, r28 = 19) and the SDK's CMake package
-NDK_VERSION="${ADEV_NDK_VERSION:-28.2.13676358}"
-SDK_CMAKE=3.22.1
+# Package IDs are supplied by the confirmed plan, never filled in from a template.
 KEEP="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 # Ubuntu's name for this CPU, in its JDK folder (java-21-openjdk-arm64 / -amd64)
 case "$(uname -m)" in x86_64) DEB_ARCH=amd64 ;; *) DEB_ARCH=arm64 ;; esac
-JAVA_HOME_IN=/usr/lib/jvm/java-21-openjdk-$DEB_ARCH
+JAVA_HOME_IN=$(android_java_home "$ROOTFS" "$DEB_ARCH") || JAVA_HOME_IN=""
 IN_PATH=$T/adev-bin:$T/flutter/bin:$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 has_container() { [ -x "$ROOTFS/usr/bin/apt-get" ]; }
@@ -169,100 +162,51 @@ step_container() {
 }
 
 step_base() {
-    # zip/unzip/xz/git: Flutter; python3: some Gradle and npm scripts; binutils: strips .so files (strip-only NDK)
+    # zip/unzip/xz/git: Flutter; python3: some Gradle and npm scripts; binutils: native object tools
     say "Installing base tools in Ubuntu (curl, git, zip, unzip, xz, Python, binutils, procps)…"
     ubuntu_install ca-certificates curl xz-utils procps file zip unzip python3 git binutils
     ok "Base tools installed"
 }
 
-step_java() {
-    say "Installing OpenJDK 21 (headless) in Ubuntu…"
-    ubuntu_install openjdk-21-jdk-headless
-    inside 'java -version 2>&1 | head -1'
-    ok "Java installed"
-}
-
-step_sdk() {
-    need_in /usr/bin/curl base
-    need_in "$JAVA_HOME_IN/bin/java" java
-    # Google's aapt2 (in Gradle's maven) is x86_64 only. Termux builds it for arm64 and it runs in the container; in
-    # the chroot Ubuntu's own arm64 build (package aapt) is used.
-    if [ "$RUNTIME" = chroot ]; then
-        [ -x "$AAPT2" ] || ubuntu_install aapt
-        "$AAPT2" version >/dev/null 2>&1 || die "Ubuntu's aapt2 ($AAPT2) does not run"
-    else
-        [ -x "$AAPT2" ] || termux_install aapt2
-        "$AAPT2" version >/dev/null 2>&1 || die "Termux's aapt2 does not run: try 'pkg upgrade' in the terminal"
-    fi
-    say "Installing the Android SDK: command-line tools, $SDK_PLATFORMS, build-tools $SDK_BUILD_TOOLS…"
+# Keep setup of the host separate from adding revisions to an existing SDK.
+android_bootstrap() {
     inside "
 set -e
 mkdir -p $SDK/cmdline-tools
-if [ ! -f $SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar ] || [ -e $SDK/cmdline-tools/latest/bin/android ]; then
-    echo 'command-line tools build $CMDLINE_TOOLS'
-    curl -fsSL --retry 3 -o /tmp/cmdline-tools.zip 'https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip'
-    rm -rf $SDK/cmdline-tools/latest $SDK/cmdline-tools/cmdline-tools
-    unzip -q /tmp/cmdline-tools.zip -d $SDK/cmdline-tools
-    mv $SDK/cmdline-tools/cmdline-tools $SDK/cmdline-tools/latest
-    rm -f /tmp/cmdline-tools.zip
+cd $SDK/cmdline-tools
+if [ ! -f latest/lib/sdkmanager-classpath.jar ]; then
+    [ ! -e latest ] || { echo 'A different command-line tools installation exists. Keep it or move it first.'; exit 1; }
+    temp=\$(mktemp -d)
+    trap 'rm -rf \"\$temp\"' EXIT
+    curl -fsSL --retry 3 'https://dl.google.com/android/repository/commandlinetools-linux-15641748_latest.zip' -o \"\$temp/tools.zip\"
+    echo \"63523a02a975a81102238566f2a16c057d52301e  \$temp/tools.zip\" | sha1sum -c -
+    unzip -q \"\$temp/tools.zip\" -d \"\$temp\"
+    mv \"\$temp/cmdline-tools\" latest
 fi
-yes | sdkmanager --licenses >/dev/null 2>&1 || true
-# platform-tools as a real package (else Flutter / AGP install Google's again as platform-tools-2); its adb is
-# replaced with Termux's below. A folder without package.xml is an older setup's adb link only.
-[ -f $SDK/platform-tools/package.xml ] || rm -rf $SDK/platform-tools
-rm -rf $SDK/platform-tools-[0-9]*
-set -- 'platform-tools' 'build-tools;$SDK_BUILD_TOOLS'
-for pl in $SDK_PLATFORMS; do set -- \"\$@\" \"platforms;\$pl\"; done
-sdkmanager --install \"\$@\" | grep -vE '^\\[=*' || true
-for pl in $SDK_PLATFORMS; do [ -d $SDK/platforms/\$pl ] || { echo \"platform \$pl missing after sdkmanager\"; exit 1; }; done
-# build-tools ships x86_64 binaries: point their aapt2 at Termux's arm64 one (Gradle itself uses the override below)
-for bt in $SDK/build-tools/*/; do ln -sf $AAPT2 \"\$bt/aapt2\"; done
-# platform-tools: Termux's adb (Google's is x86_64); Flutter and React Native look for it here
-mkdir -p $SDK/platform-tools
-if [ -e $ADB ]; then ln -sf $ADB $SDK/platform-tools/adb; else rm -f $SDK/platform-tools/adb; fi
-if [ '$RUNTIME' = chroot ]; then
-    if [ -e /usr/bin/fastboot ]; then ln -sf /usr/bin/fastboot $SDK/platform-tools/fastboot; else rm -f $SDK/platform-tools/fastboot; fi
-fi
+" || die "Cannot set up the selected ARM64-compatible command-line tools (21.0)."
+}
+
+android_configure_host() {
+    # Never overwrite a custom init script. Keep the previous AntiGem policy outside Gradle's script extensions.
+    local init="$ROOTFS$GH/init.d/antigem-arm64.gradle"
+    if [ -e "$init" ]; then
+        grep -q '^// AntiGem (android-setup.sh sdk)' "$init" || die "Custom $GH/init.d/antigem-arm64.gradle found. Review it before migrating."
+        if [ "$MIGRATE" != 1 ]; then
+            grep -q 'ext.ndkVersion' "$init" && die "An old global NDK override needs explicit migration."
+            return 0
+        fi
+        [ -e "$init.before-versions" ] || cp -p "$init" "$init.before-versions" || die "Cannot back up the old init script."
+    fi
+    inside "
+set -e
 # Gradle settings for every project in the container
 mkdir -p $GH
-f=$GH/gradle.properties
-touch \$f
-setp() { grep -v \"^\$1=\" \$f > \$f.new || true; echo \"\$1=\$2\" >> \$f.new; mv \$f.new \$f; }
-setp android.aapt2FromMavenOverride $AAPT2
-setp org.gradle.jvmargs '-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
-setp org.gradle.vfs.watch false
-setp kotlin.compiler.execution.strategy in-process
-setp org.gradle.workers.max 4
-# Phone builds are for this phone: arm64-v8a only (React Native's C++ and prebuilt libraries)
-setp reactNativeArchitectures arm64-v8a
-# Strip-only NDK: Google's NDK has no arm64 Linux build, but AGP needs an NDK's llvm-strip / llvm-objcopy for the .so
-# files of every app (Flutter's engine, libraries). Builds here are arm64-only, so the container's arm64 GNU
-# binutils do the job.
-N=$SDK/ndk-strip
-rm -rf \$N; mkdir -p \$N/meta \$N/toolchains/llvm/prebuilt/linux-x86_64/bin
-printf 'Pkg.Desc = Android NDK (AntiGem: strip only, arm64 GNU binutils)\nPkg.Revision = $STRIP_NDK_VERSION\n' > \$N/source.properties
-cat > \$N/meta/abis.json <<'J'
-{
-  \"armeabi-v7a\": {\"bitness\": 32, \"default\": true, \"deprecated\": false, \"proc\": \"armv7-a\", \"arch\": \"arm\", \"triple\": \"arm-linux-androideabi\", \"llvm_triple\": \"armv7-none-linux-androideabi\"},
-  \"arm64-v8a\": {\"bitness\": 64, \"default\": true, \"deprecated\": false, \"proc\": \"aarch64\", \"arch\": \"arm64\", \"triple\": \"aarch64-linux-android\", \"llvm_triple\": \"aarch64-none-linux-android\"},
-  \"x86\": {\"bitness\": 32, \"default\": true, \"deprecated\": false, \"proc\": \"i686\", \"arch\": \"x86\", \"triple\": \"i686-linux-android\", \"llvm_triple\": \"i686-none-linux-android\"},
-  \"x86_64\": {\"bitness\": 64, \"default\": true, \"deprecated\": false, \"proc\": \"x86_64\", \"arch\": \"x86_64\", \"triple\": \"x86_64-linux-android\", \"llvm_triple\": \"x86_64-none-linux-android\"}
-}
-J
-printf '{\"min\": 21, \"max\": 36, \"aliases\": {}}\n' > \$N/meta/platforms.json
-for t in strip objcopy readelf objdump nm; do ln -sf /usr/bin/\$t \$N/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-\$t; done
-mkdir -p \$N/build/cmake
-printf 'message(FATAL_ERROR \"This project compiles C/C++ code. Install the NDK first: AntiGem Settings > Android Development > C/C++ (NDK), or: bash \$PREFIX/share/antigem-android/android-setup.sh ndk\")\n' > \$N/build/cmake/android.toolchain.cmake
+$(declare -f android_write_gradle_settings)
+android_write_gradle_settings '$GH/gradle.properties' '$MIGRATE' '$AAPT2'
 mkdir -p $GH/init.d
-cat > $GH/init.d/antigem-arm64.gradle <<'INIT'
-// AntiGem (android-setup.sh sdk): apps built on the phone are for the phone, so only arm64-v8a native code is
-// packaged. Google's NDK has no arm64 Linux build: every module uses the NDK the ndk step rebuilt on Ubuntu's arm64
-// LLVM ($SDK/ndk-arm64.txt), or without it a strip-only NDK ($SDK/ndk-strip: llvm-strip / llvm-objcopy are the
-// container's arm64 GNU binutils), so .so files are always stripped. ADEV_ALL_ABIS=1 turns this off; build other
-// ABIs on a PC.
+cat > $GH/init.d/antigem-arm64.gradle.new <<'INIT'
+// AntiGem (android-setup.sh sdk) v2. Keep the phone's ABI policy independent of each module's NDK.
 if (System.getenv('ADEV_ALL_ABIS') != '1') {
-    def stripNdk = new File('$SDK/ndk-strip')
-    def armNdk = new File('$SDK/ndk-arm64.txt')
     def qemu = new File('$QEMU')
     allprojects {
         // React Native's Hermes compiler (release builds) is a static x86-64 program: run it through Termux's qemu
@@ -290,115 +234,196 @@ if (System.getenv('ADEV_ALL_ABIS') != '1') {
                 extensions.getByName('androidComponents').finalizeDsl { ext ->
                     ext.defaultConfig.ndk.abiFilters.clear()
                     ext.defaultConfig.ndk.abiFilters.add('arm64-v8a')
-                    if (armNdk.isFile()) {
-                        // the NDK the ndk step made work on arm64 (compiles C/C++ and strips), whatever version is asked for
-                        ext.ndkVersion = armNdk.text.trim()
-                    } else if (stripNdk.isDirectory()) {
-                        // strip-only; a C/C++ build stops with a message to install the ndk step
-                        ext.ndkPath = stripNdk.path
-                        ext.ndkVersion = '$STRIP_NDK_VERSION'
-                    }
                 }
             }
         }
     }
 }
 INIT
+mv -f $GH/init.d/antigem-arm64.gradle.new $GH/init.d/antigem-arm64.gradle
+if [ '$MIGRATE' != 1 ]; then
 # A shell in the container (proot-distro login ubuntu) gets the same tools
 cat > /etc/profile.d/antigem-android.sh <<'PROFILE'
 export JAVA_HOME=$JAVA_HOME_IN
 export ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
-export PATH=$T/adev-bin:$T/flutter/bin:$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:\$PATH
+export PATH=$JAVA_HOME_IN/bin:$T/adev-bin:$T/flutter/bin:$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:\$PATH
 PROFILE
-ls $SDK/platforms $SDK/build-tools
-" || die "Android SDK install failed"
-    # the user's builds write into the SDK (missing platforms, licenses) and their ~/.gradle
-    give_user "$SDK" "$GH"
-    if [ "$RUNTIME" = chroot ]; then
-        ok "Android SDK installed in $SDK (aapt2: Ubuntu's arm64 build)"
-    else
-        ok "Android SDK installed in $SDK (aapt2: Termux's arm64 build)"
-    fi
+fi
+" || die "Cannot configure the Android tools in Ubuntu"
+    give_user "$GH/gradle.properties" "$GH/init.d/antigem-arm64.gradle"
+    if [ "$RUNTIME" = chroot ] && [ -n "$U" ]; then chown "$U" "$GH" "$GH/init.d"; fi
 }
 
-# The NDK for C/C++ code (React Native's new architecture, Flutter / Kotlin apps with CMake). Google builds the NDK's
-# compilers for x86-64 only, but its sysroot, CMake toolchain file and Android runtime libraries do not depend on the
-# host. So: install Google's NDK and CMake packages, then swap their x86-64 programs for Ubuntu's arm64 LLVM of the
-# same major version (NDK r28 = LLVM 19), CMake and Ninja, and delete the x86-64 leftovers.
-step_ndk() {
-    need_in "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" sdk
-    say "Installing NDK $NDK_VERSION and CMake $SDK_CMAKE (Google's packages, x86-64 parts replaced afterwards)…"
-    inside "
-set -e
-[ -f $SDK/ndk/$NDK_VERSION/source.properties ] || sdkmanager --install 'ndk;$NDK_VERSION' | grep -vE '^\\[=*' || true
-[ -f $SDK/cmake/$SDK_CMAKE/package.xml ] || sdkmanager --install 'cmake;$SDK_CMAKE' | grep -vE '^\\[=*' || true
-[ -f $SDK/ndk/$NDK_VERSION/source.properties ] && [ -f $SDK/cmake/$SDK_CMAKE/package.xml ]
-" || die "sdkmanager could not install the NDK or CMake"
-    local major
-    major=$(head -1 "$ROOTFS$SDK/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/AndroidVersion.txt" 2>/dev/null | cut -d. -f1)
-    [ -n "$major" ] || major=$(cat "$ROOTFS$SDK/ndk/$NDK_VERSION/.antigem-llvm" 2>/dev/null)
-    [ -n "$major" ] || die "Cannot read the NDK's LLVM version"
-    say "Installing Ubuntu's arm64 LLVM $major (clang, lld, llvm tools), CMake and Ninja…"
-    ubuntu_install "clang-$major" "lld-$major" "llvm-$major" cmake ninja-build
-    say "Pointing the NDK and CMake at the arm64 tools…"
-    inside "
-set -e
-N=$SDK/ndk/$NDK_VERSION
-T=\$N/toolchains/llvm/prebuilt/linux-x86_64
-L=/usr/lib/llvm-$major/bin
-NR=\$(ls -d \$T/lib/clang/[0-9]* | head -1)
-[ -d \"\$NR/lib/linux\" ] || { echo \"No Android runtime libraries in \$NR\"; exit 1; }
-# clang's built-in headers (arm_neon.h…) must be the compiler's own; the Android runtime libraries are the NDK's
-R=\$T/lib/clang/antigem
-rm -rf \$R; mkdir -p \$R
-ln -s \$(ls -d /usr/lib/llvm-$major/lib/clang/*/include | head -1) \$R/include
-ln -s \$NR/lib \$R/lib
-[ -d \$NR/share ] && ln -s \$NR/share \$R/share
-for f in \$T/bin/*; do
-    n=\$(basename \$f)
-    case \$n in
-        clang|clang-[0-9]*|clang++) continue ;;
-    esac
-    # the <target><api>-clang scripts call ./clang and stay; x86-64 programs are replaced or removed
-    if head -c 4 \$f 2>/dev/null | grep -q ELF || [ -L \$f ]; then
-        rm -f \$f
-        [ -x \$L/\$n ] && ln -s \$L/\$n \$f
+# sdkmanager prompts only for licenses required by this selected package. Never run --licenses globally.
+android_install_one() {
+    local id=$1 path=$2 channel=$CHANNEL
+    # There is only one shared platform-tools path. Do not select its preview in a mixed-channel plan.
+    [ "$id" != platform-tools ] || channel=0
+    if [ "$REPAIR" != 1 ] && [ -f "$ROOTFS$SDK/$path/package.xml" ]; then
+        say "$id already installed"
+        return 0
     fi
-done
-rm -f \$T/bin/clang \$T/bin/clang++ \$T/bin/clang-[0-9]*
-# NDK clang finds its runtime libraries and sysroot next to itself and links with compiler-rt + libunwind; Ubuntu's
-# clang is told all of that (the link-only flags only when linking: RN compiles with -Werror)
-cat > /tmp/antigem-clang.in <<'WRAP'
-#!/bin/sh
-# AntiGem (android-setup.sh ndk): Ubuntu's arm64 clang with this NDK's runtime libraries and sysroot
-link=1
-for a in \"\$@\"; do case \"\$a\" in -c|-S|-E|-M|-MM|-fsyntax-only) link=0 ;; esac; done
-if [ \$link = 1 ]; then
-    exec @CC@ -resource-dir @RES@ --sysroot=@SYS@ --rtlib=compiler-rt --unwindlib=libunwind \"\$@\"
-fi
-exec @CC@ -resource-dir @RES@ --sysroot=@SYS@ \"\$@\"
-WRAP
-for c in clang clang++; do
-    sed -e \"s#@CC@#\$L/\$c#g\" -e \"s#@RES@#\$R#g\" -e \"s#@SYS@#\$T/sysroot#g\" /tmp/antigem-clang.in > \$T/bin/\$c
-    chmod 755 \$T/bin/\$c
-done
-rm -f /tmp/antigem-clang.in
-ln -sf clang \$T/bin/clang-$major
-for t in ld ld.lld lld; do ln -sf \$L/ld.lld \$T/bin/\$t; done
-# x86-64 leftovers: host LLVM libraries, Python, musl, make, simpleperf
-rm -rf \$T/lib/lib*.so* \$T/lib/python3* \$T/python3 \$T/musl \$T/libexec \$N/prebuilt/linux-x86_64 \$N/simpleperf
-echo $major > \$N/.antigem-llvm
-# CMake: the SDK package Gradle asks for, running Ubuntu's arm64 cmake and ninja
-C=$SDK/cmake/$SDK_CMAKE/bin
-for t in cmake ctest cpack ninja; do rm -f \$C/\$t; done
-ln -s /usr/bin/cmake \$C/cmake; ln -s /usr/bin/ctest \$C/ctest; ln -s /usr/bin/cpack \$C/cpack; ln -s /usr/bin/ninja \$C/ninja
-rm -rf $SDK/cmake/$SDK_CMAKE/share
-echo $NDK_VERSION > $SDK/ndk-arm64.txt
-echo \"NDK \$(basename \$N) → \$(\$T/bin/clang --version | head -1); cmake \$(cmake --version | head -1 | cut -d' ' -f3)\"
-du -sh \$N
-" || die "Could not set up the NDK with arm64 tools"
-    give_user "$SDK"
-    ok "NDK $NDK_VERSION works on arm64 (Ubuntu LLVM $major). Gradle uses it for every C/C++ build."
+    inside "set +o pipefail; yes | sdkmanager --sdk_root='$SDK' --channel=$channel --install '$id'" ||
+        die "sdkmanager failed for $id"
+    [ -f "$ROOTFS$SDK/$path/package.xml" ] || die "No package metadata after installing $id"
+}
+
+android_install_ndk() {
+    local version=$1 major ndk="$SDK/ndk/$1"
+    if [ "$REPAIR" != 1 ] && android_ndk_ready "$ROOTFS$ndk" && [ -e "$ROOTFS$ndk/.antigem-ready" ]; then
+        say "NDK $version already prepared"
+        return 0
+    fi
+    if [ "$DEB_ARCH" = arm64 ]; then
+        case "$version" in
+            27.*) major=18 ;;
+            28.*) major=19 ;;
+            29.*) major=21 ;;
+            *) die "No verified Linux ARM64 toolchain for NDK $version" ;;
+        esac
+        ubuntu_install "clang-$major" "lld-$major" "llvm-$major" make python3
+    fi
+    android_install_one "ndk;$version" "ndk/$version"
+    if [ "$DEB_ARCH" = arm64 ]; then
+        inside "$(declare -f android_prepare_ndk)
+android_prepare_ndk '$ndk' '/usr/lib/llvm-$major' '$major'" ||
+            die "NDK $version is present but its ARM64 compiler check failed. Retry this version."
+    fi
+    android_ndk_ready "$ROOTFS$ndk" || die "NDK $version is incomplete"
+    touch "$ROOTFS$ndk/.antigem-ready" || die "Cannot record NDK $version"
+}
+
+step_packages() {
+    local -a packages=() jdks=() requested_jdks=()
+    local id part version bootstrap=0 confirmed=0 accept=0 java_ready=0
+    [ -n "$JAVA_HOME_IN" ] && java_ready=1
+    local MIGRATE=0 REPAIR=0 CHANNEL=0
+    for id in "$@"; do
+        case "$id" in
+            --confirm) confirmed=1 ;;
+            --accept-licenses) accept=1 ;;
+            --migrate) MIGRATE=1 ;;
+            --repair) REPAIR=1 ;;
+            --channel=[0-3]) CHANNEL=${id#*=} ;;
+            *)
+                android_valid_package "$id" || die "Invalid Android package ID"
+                case "$id" in
+                    'jdk;'*)
+                        version=${id#*;}
+                        [ "$version" -ge 17 ] && java_ready=1
+                        [[ " ${requested_jdks[*]} " == *" $version "* ]] || requested_jdks+=("$version")
+                        continue ;;
+                    'cmdline-tools;21.0') bootstrap=1 ;;
+                    'ndk;'*) if [ "$DEB_ARCH" = arm64 ] && [[ ! $id =~ ^ndk\;(27|28|29)\. ]]; then
+                        die "NDK revision not verified for ARM64: $id"
+                    fi ;;
+                    'cmake;'*) if [ "$DEB_ARCH" = arm64 ] && [[ ! $id =~ ^cmake\;(3\.(2[0-9]|3[0-9])|4\.[0-9]+)\.[0-9]+$ ]]; then
+                        die "No matching ARM64 CMake archive for $id"
+                    fi ;;
+                esac
+                [[ " ${packages[*]} " == *" $id "* ]] || packages+=("$id")
+                ;;
+        esac
+    done
+    [ "$confirmed" = 1 ] || die "Review the package list and pass --confirm. No versions are preselected."
+    [ "${#packages[@]}" -gt 0 ] || [ "${#requested_jdks[@]}" -gt 0 ] || [ "$MIGRATE" = 1 ] || die "No Android versions selected"
+    for version in "${requested_jdks[@]}"; do
+        if [ "$REPAIR" = 1 ] || ! android_java_home "$ROOTFS" "$DEB_ARCH" "$version" >/dev/null; then
+            jdks+=("openjdk-$version-jdk-headless")
+        fi
+    done
+    if [ "${#packages[@]}" -gt 0 ] && [ "$accept" != 1 ]; then die "Review the selected package licenses before using --accept-licenses."; fi
+    if [ "${#packages[@]}" -eq 0 ] && [ "$MIGRATE" != 1 ]; then
+        if [ "${#jdks[@]}" -gt 0 ]; then ubuntu_install "${jdks[@]}"; fi
+        return 0
+    fi
+    [ "$java_ready" = 1 ] || die "Choose OpenJDK 17 or later for the Android SDK tools."
+    if [ ! -f "$ROOTFS$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" ] && [ "$bootstrap" != 1 ]; then
+        die "Include 'cmdline-tools;21.0' in the plan for this new SDK."
+    fi
+    if [ "$bootstrap" = 1 ] && [ -e "$ROOTFS$SDK/cmdline-tools/latest" ]; then
+        local cli="$ROOTFS$SDK/cmdline-tools/latest"
+        [ -x "$cli/bin/sdkmanager" ] && [ -f "$cli/lib/sdkmanager-classpath.jar" ] &&
+            grep -qE '^Pkg\.Revision[[:space:]]*=[[:space:]]*21\.0[[:space:]]*$' "$cli/source.properties" ||
+            die "A different or incomplete cmdline-tools/latest exists. Review it before setting up 21.0."
+    fi
+    local init="$ROOTFS$GH/init.d/antigem-arm64.gradle"
+    if [ -e "$init" ]; then
+        if [ "$bootstrap" = 1 ] || [ "$MIGRATE" = 1 ]; then
+            grep -q '^// AntiGem (android-setup.sh sdk)' "$init" || die "Review the custom Gradle init script before migrating."
+        fi
+        if grep -q 'ext.ndkVersion' "$init" && [ "$MIGRATE" != 1 ]; then die "Review the old global NDK override, then confirm --migrate."; fi
+    fi
+    if [ "${#packages[@]}" -gt 0 ]; then need_in /usr/bin/curl base; fi
+    if [ "${#jdks[@]}" -gt 0 ]; then
+        ubuntu_install "${jdks[@]}"
+        JAVA_HOME_IN=$(android_java_home "$ROOTFS" "$DEB_ARCH") || die "No compatible OpenJDK found."
+    fi
+    # A migration without Android packages should only change the reviewed Gradle policy.
+    if [ "${#packages[@]}" -eq 0 ]; then
+        android_configure_host
+        return 0
+    fi
+    need_in "$JAVA_HOME_IN/bin/java" java
+    IN_PATH=$JAVA_HOME_IN/bin:$IN_PATH
+    # Google's aapt2 (in Gradle's maven) is x86_64 only. Termux builds it for arm64 and it runs in the container; in
+    # the chroot Ubuntu's own arm64 build (package aapt) is used.
+    if [ "$RUNTIME" = chroot ]; then
+        [ -x "$AAPT2" ] || ubuntu_install aapt
+        "$AAPT2" version >/dev/null 2>&1 || die "Ubuntu's aapt2 ($AAPT2) does not run"
+    else
+        [ -x "$AAPT2" ] || termux_install aapt2
+        "$AAPT2" version >/dev/null 2>&1 || die "Termux's aapt2 does not run: try 'pkg upgrade' in the terminal"
+    fi
+    if [ "$bootstrap" = 1 ]; then android_bootstrap; fi
+    if [ "$bootstrap" = 1 ] || [ "$MIGRATE" = 1 ]; then android_configure_host; fi
+
+    for id in "${packages[@]}"; do
+        part=${id%%;*}; version=${id#*;}
+        say "Preparing $id"
+        case "$part" in
+            cmdline-tools) ;;
+            ndk) android_install_ndk "$version" ;;
+            cmake)
+                android_install_one "$id" "cmake/$version"
+                if [ "$DEB_ARCH" = arm64 ] && { [ "$REPAIR" = 1 ] || [ ! -f "$ROOTFS$SDK/cmake/$version/.antigem-cmake" ]; }; then
+                    ubuntu_install ninja-build
+                    inside "$(declare -f android_prepare_cmake)
+android_prepare_cmake '$SDK/cmake/$version' '$version'" || die "CMake $version could not be prepared for ARM64."
+                fi
+                ;;
+            platforms)
+                android_install_one "$id" "platforms/$version"
+                [ -f "$ROOTFS$SDK/platforms/$version/android.jar" ] || die "$id lacks android.jar"
+                ;;
+            build-tools)
+                android_install_one "$id" "build-tools/$version"
+                inside "ln -sfn '$AAPT2' '$SDK/build-tools/$version/aapt2' && '$SDK/build-tools/$version/aapt2' version" ||
+                    die "Cannot prepare aapt2 for $id"
+                ;;
+            platform-tools)
+                android_install_one "$id" platform-tools
+                inside "if [ -e '$ADB' ]; then ln -sfn '$ADB' '$SDK/platform-tools/adb'; fi
+if [ '$RUNTIME' = chroot ] && [ -e /usr/bin/fastboot ]; then ln -sfn /usr/bin/fastboot '$SDK/platform-tools/fastboot'; fi" ||
+                    die "Cannot prepare the platform tools"
+                ;;
+        esac
+        if [ "$RUNTIME" = chroot ] && [ -n "$U" ]; then
+            chown "$U" "$SDK" "$SDK/$part"
+            case "$part" in
+                cmdline-tools|platform-tools) give_user "$SDK/$part" ;;
+                *) give_user "$SDK/$part/$version" ;;
+            esac
+            give_user "$SDK/licenses"
+        fi
+        ok "$id"
+    done
+}
+
+has_ready_ndk() {
+    local dir
+    for dir in "$ROOTFS$SDK/ndk/"*; do android_ndk_ready "$dir" && return 0; done
+    return 1
 }
 
 step_flutter() {
@@ -421,7 +446,6 @@ flutter --disable-analytics >/dev/null 2>&1 || true
 dart --disable-analytics >/dev/null 2>&1 || true
 flutter config --no-analytics --android-sdk $SDK --no-enable-web --no-enable-linux-desktop >/dev/null
 flutter precache --android --no-ios --no-web --no-linux --no-windows --no-macos --no-fuchsia
-yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 flutter --version
 " || die "Flutter install failed"
     write_flutter_wrapper
@@ -533,6 +557,7 @@ step_launcher() {
         # the chroot's adev runs the command right here; adev-new is the same script with Ubuntu's bash
         for f in adev-chroot adev-new; do [ -f "$SHARE/$f" ] || die "$SHARE/$f is missing (get the setup files again)"; done
         chmod 755 "$SHARE"
+        chmod 644 "$SHARE/android-toolchain.sh" || die "Missing shared tool helpers."
         install -m 755 "$SHARE/adev-chroot" "$BIN/adev" || die "Cannot write $BIN/adev"
         sed '1s|^#!.*|#!/bin/bash|' "$SHARE/adev-new" > "$BIN/adev-new.tmp" && chmod 755 "$BIN/adev-new.tmp" && mv -f "$BIN/adev-new.tmp" "$BIN/adev-new" \
             || die "Cannot write $BIN/adev-new"
@@ -574,7 +599,7 @@ echo \"fastboot:  \$(command -v fastboot >/dev/null && fastboot --version 2>/dev
 echo \"node:      \$(node -v 2>/dev/null || echo missing)\"
 echo \"flutter:   \$(flutter --version 2>/dev/null | head -1 || echo missing)\"
 echo \"cmake:     \$(cmake --version 2>/dev/null | head -1 || echo missing)\"
-grep -E 'aapt2|jvmargs' $GH/gradle.properties 2>/dev/null
+grep -E '^(android\.aapt2FromMavenOverride|android\.builder\.sdkDownload)=' $GH/gradle.properties 2>/dev/null
 "
     return 0
 }
@@ -627,27 +652,34 @@ echo \"Saved in \$dir (checksum OK)\"
 
 # test <compose|flutter|rn>: creates ~/AndroidProjects/hello-<kind> once and builds its debug APK
 step_test() {
+    [ "${2:-}" = --confirm-build ] || die "Review the test project and its Gradle and dependency downloads first. Then pass --confirm-build."
     local kind="${1:-}" dir apk
     [ -x "$BIN/adev-new" ] || die "Needs the 'launcher' step first."
     dir="$PROJECTS/hello-$kind"
     case "$kind" in
         compose) need_in "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" sdk; apk="$dir/app/build/outputs/apk/debug/app-debug.apk" ;;
         flutter) need_in $T/flutter/bin/cache/dart-sdk/bin/dart flutter; apk="$dir/build/app/outputs/flutter-apk/app-debug.apk" ;;
-        rn) need_in $T/node/bin/node node; need_in "$SDK/ndk-arm64.txt" ndk; apk="$dir/android/app/build/outputs/apk/debug/app-debug.apk" ;;
+        rn) need_in $T/node/bin/node node; has_ready_ndk || die "Select the NDK required by this project first."; apk="$dir/android/app/build/outputs/apk/debug/app-debug.apk" ;;
         *) die "test needs compose, flutter or rn" ;;
     esac
+    if [ "$kind" = compose ]; then
+        if [ ! -f "$ROOTFS$SDK/platforms/android-37.0/android.jar" ] && [ ! -f "$ROOTFS$SDK/platforms/android-37/android.jar" ]; then
+            die "Compose template needs Android 37. Select its platform first."
+        fi
+        [ -f "$ROOTFS$SDK/build-tools/36.0.0/package.xml" ] || die "Select build-tools;36.0.0 for the Compose template first."
+    fi
     # in the chroot the project and the build belong to the user, like their own builds
     as_user mkdir -p "$PROJECTS"
     if [ ! -e "$dir" ]; then
         (cd "$PROJECTS" && as_user "$BIN/adev-new" "$kind" "$dir") || die "Could not create the $kind test project"
     fi
-    # The wrapper downloads Gradle once, without retries in older wrappers: fetch it first, with retries
+    # A test build may fetch its own Gradle distribution after confirmation. It may never silently provision SDK packages.
     (step_gradle_dist "$dir") || say "Could not fetch Gradle ahead; the build tries itself."
     say "Building $dir (the first build downloads Gradle and libraries: several minutes)…"
     case "$kind" in
-        compose) (cd "$dir" && as_user "$BIN/adev" ./gradlew assembleDebug --console=plain) ;;
+        compose) (cd "$dir" && as_user "$BIN/adev" ./gradlew assembleDebug --console=plain -Pandroid.builder.sdkDownload=false) ;;
         flutter) (cd "$dir" && as_user "$BIN/adev" flutter build apk --debug) ;;
-        rn) (cd "$dir/android" && as_user "$BIN/adev" ./gradlew assembleDebug --console=plain) ;;
+        rn) (cd "$dir/android" && as_user "$BIN/adev" ./gradlew assembleDebug --console=plain -Pandroid.builder.sdkDownload=false) ;;
     esac || die "The $kind test build failed (see above)"
     [ -f "$apk" ] || die "The build finished but $apk is missing"
     ok "Built $apk ($(du -h "$apk" | cut -f1))"
@@ -657,13 +689,21 @@ installed() { [ -e "$1" ] && echo yes || echo no; }
 step_status() {
     echo "container=$(installed "$ROOTFS/usr/bin/apt-get")"
     echo "base=$( [ -e "$ROOTFS/usr/bin/git" ] && [ -e "$ROOTFS/usr/bin/zip" ] && echo yes || echo no)"
-    echo "java=$(installed "$ROOTFS$JAVA_HOME_IN/bin/javac")"
+    echo "java=$( [ -n "$JAVA_HOME_IN" ] && echo yes || echo no)"
     echo "sdk=$( [ -e "$ROOTFS$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" ] && ls -d "$ROOTFS$SDK"/platforms/android-* >/dev/null 2>&1 && [ -x "$AAPT2" ] && echo yes || echo no)"
     echo "launcher=$(installed "$BIN/adev")"
     echo "flutter=$(installed "$ROOTFS$T/flutter/bin/cache/dart-sdk/bin/dart")"
     echo "flutter-release=$( [ -e "$ROOTFS$T/flutter/bin/cache/artifacts/engine/android-arm64-release/linux-arm64/gen_snapshot" ] && [ -x "$QEMU" ] && echo yes || echo no)"
     echo "node=$(installed "$ROOTFS$T/node/bin/node")"
-    echo "ndk=$( [ -f "$ROOTFS$SDK/ndk-arm64.txt" ] && [ -x "$ROOTFS$SDK/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] && echo yes || echo no)"
+    echo "ndk=$(has_ready_ndk && echo yes || echo no)"
+    echo "package_api=2"
+    local group path
+    for group in platforms build-tools ndk cmake; do
+        for path in "$ROOTFS$SDK/$group/"*; do
+            [ -f "$path/package.xml" ] || continue
+            android_valid_package "$group;${path##*/}" && echo "package.$group.${path##*/}=installed"
+        done
+    done
     if [ "$RUNTIME" = chroot ]; then
         echo "adb=$( [ -e /usr/bin/adb ] && [ -e /usr/bin/fastboot ] && echo yes || echo no)"
     else
@@ -728,32 +768,27 @@ Usage: bash android-setup.sh STEP [STEP...]
        sudo env ANTIGEM_RUNTIME=chroot bash android-setup.sh STEP [STEP...]   (in the Ubuntu chroot; AntiGem's Settings →
                                                                          Android Development does this for you)
 
-Groups of steps
-  kotlin      container base java sdk launcher           Kotlin / Java / Jetpack Compose apps (start here)
-  flutter-all kotlin + flutter flutter-release           Flutter apps
-  rn          kotlin + node ndk                          React Native apps
-  all         kotlin + flutter flutter-release node ndk adb
+Versioned packages (review the IDs and licenses first)
+  packages --confirm --accept-licenses [--migrate] [--repair] [--channel=0] 'platforms;android-36' 'build-tools;36.0.0'
+  Select 'cmdline-tools;21.0' for a new SDK. Include 'platform-tools' if needed.
+  Add one or more 'ndk;VERSION' and 'cmake;VERSION' packages. No version is selected by default.
+  Include 'jdk;17' or 'jdk;21' for the Android SDK tools. A JDK-only plan needs only --confirm.
+  --migrate backs up AntiGem's old Gradle init script and removes its global NDK override.
 
 Steps (each can be rerun to repair or update)
   container   proot-distro and the Ubuntu 24.04 container (in the Ubuntu chroot: nothing to install)
   base        curl, git, zip, unzip, xz, Python in Ubuntu
-  java        OpenJDK 21 headless (Gradle, the Android SDK tools)
-  sdk         Android command-line tools, $SDK_PLATFORMS, build-tools $SDK_BUILD_TOOLS, an arm64 aapt2 (Termux's;
-              in the chroot Ubuntu's),
-              Gradle settings for the phone ($GH/gradle.properties)
   launcher    the adev (run a command with the tools) and adev-new (new project) commands
   flutter     Flutter stable + its Android engine files
   flutter-release  qemu-user (Termux's; in the chroot Ubuntu's) + Ubuntu's x86-64 C library: Flutter release / profile builds (gen_snapshot is
               x86-64 only; it runs emulated, a few minutes per build)
   node        Node.js $NODE_MAJOR through nvm (React Native, Expo)
-  ndk         NDK $NDK_VERSION + CMake for C/C++ code (React Native): Google's packages with their x86-64
-              programs swapped for Ubuntu's arm64 LLVM, CMake and Ninja (≈1.5 GB)
   adb         adb in Termux (in the chroot: Ubuntu's adb and fastboot, no sudo needed), to install apps on this phone
 
 Other
   gradle-dist [DIR|VERSION] [--mirror URL]   fetch a project's Gradle zip into the wrapper cache (when the
                    wrapper's download fails); a mirror's zip must match Gradle's official checksum
-  test KIND        create ~/AndroidProjects/hello-KIND once and build it (KIND: compose, flutter, rn)
+  test KIND --confirm-build    create ~/AndroidProjects/hello-KIND once and build it (KIND: compose, flutter, rn)
   doctor           versions of every tool
   status           what is installed (key=yes|no)
   clean-cache      delete Gradle's caches (frees space; the next build downloads again)
@@ -764,11 +799,8 @@ EOF
 
 run_step() {
     case "$1" in
-        kotlin) for s in container base java sdk launcher; do run_step "$s" || return $?; done ;;
-        flutter-all) for s in container base java sdk launcher flutter flutter-release; do run_step "$s" || return $?; done ;;
-        rn) for s in container base java sdk launcher node ndk; do run_step "$s" || return $?; done ;;
-        all) for s in container base java sdk launcher flutter flutter-release node ndk adb; do run_step "$s" || return $?; done ;;
-        container|base|java|sdk|ndk|flutter|node|launcher|adb|doctor|status|uninstall) "step_$1" ;;
+        container|base|flutter|node|launcher|adb|doctor|status|uninstall) "step_$1" ;;
+        kotlin|flutter-all|rn|all|java|sdk|ndk) die "Choose explicit versions using packages. Run bash android-setup.sh help." ;;
         flutter-release) step_flutter_release ;;
         clean-cache) step_clean_cache ;;
         uninstall-flutter) step_uninstall_flutter ;;
@@ -778,6 +810,7 @@ run_step() {
 }
 
 [ $# -gt 0 ] || { usage; exit 0; }
-if [ "$1" = test ]; then step_test "${2:-}"; exit $?; fi
+if [ "$1" = packages ]; then shift; step_packages "$@"; exit $?; fi
+if [ "$1" = test ]; then step_test "${2:-}" "${3:-}"; exit $?; fi
 if [ "$1" = gradle-dist ]; then shift; step_gradle_dist "$@"; exit $?; fi
 for step in "$@"; do run_step "$step" || exit $?; done
