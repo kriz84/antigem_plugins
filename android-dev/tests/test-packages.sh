@@ -38,7 +38,7 @@ inside() {
     local script="$1"
     bash -n -c "$script" || die "Invalid shell"
     case "$script" in
-        *'sdkmanager --sdk_root='*|*'setp android.builder.sdkDownload'*|'ln -sfn '*|'if [ -e '*)
+        *'sdkmanager --sdk_root='*|*'android_write_gradle_settings '*|'ln -sfn '*|'if [ -e '*)
             # Replace /etc only in the generated profile path. Run no actual package commands.
             PATH="$tmp/bin:/usr/bin:/bin" bash -c "${script//\/etc\/profile.d/$tmp\/profile.d}" ;;
         *'android_prepare_ndk '*|*'android_prepare_cmake '*) return 0 ;;
@@ -100,12 +100,39 @@ echo 'Pkg.Revision=19.0' > "$SDK/cmdline-tools/latest/source.properties"
 reject plan 'jdk;17' 'cmdline-tools;21.0'
 grep -q 'different or incomplete' "$tmp/error"
 echo 'Pkg.Revision=21.0' > "$SDK/cmdline-tools/latest/source.properties"
+# A first bootstrap may find custom Gradle settings even when there is no AntiGem init script.
+(
+    GH="$tmp/with-settings"
+    mkdir "$GH"
+    printf '%s\n' 'android.aapt2FromMavenOverride=/local/android/aapt2' 'org.gradle.workers.max = 2' \
+        'org.gradle.jvmargs: -Xmx1g' 'android.builder.sdkDownload: true' 'my.setting=keep' > "$GH/gradle.properties"
+    chmod 600 "$GH/gradle.properties"
+    MIGRATE=0
+    android_configure_host
+    props="$GH/gradle.properties"
+    grep -Fxq 'android.aapt2FromMavenOverride=/local/android/aapt2' "$props"
+    grep -Fxq 'org.gradle.workers.max = 2' "$props"
+    grep -Fxq 'org.gradle.jvmargs: -Xmx1g' "$props"
+    grep -Fxq 'org.gradle.vfs.watch=false' "$props"
+    grep -Fxq 'my.setting=keep' "$props"
+    [ "$(grep -c '^org.gradle.jvmargs' "$props")" = 1 ]
+    [ "$(grep -F 'android.builder.sdkDownload' "$props")" = android.builder.sdkDownload=false ]
+    [ "$(stat -c %a "$props")" = 600 ]
+    android_write_gradle_settings "$GH/new.properties" 0 /usr/bin/aapt2
+    grep -Fxq 'android.aapt2FromMavenOverride=/usr/bin/aapt2' "$GH/new.properties"
+    ln -s "$props" "$GH/link"
+    reject android_write_gradle_settings "$GH/link" 0 /usr/bin/aapt2
+    [ -L "$GH/link" ]
+    rm "$tmp/profile.d/antigem-android.sh"
+)
 echo 'ext.ndkVersion = custom' > "$init"
 reject plan --migrate 'platforms;android-36'
 printf '%s\n' '// AntiGem (android-setup.sh sdk)' 'ext.ndkVersion = global' > "$init"
 printf '%s\n' 'android.builder.sdkDownload = true' 'androidXbuilderXsdkDownload=keep' 'org.gradle.workers.max=2' > "$GH/gradle.properties"
 reject plan 'platforms;android-36'
-step_packages --confirm --migrate
+: > "$events"
+( AAPT2="$tmp/unavailable"; step_packages --confirm --migrate )
+[ ! -s "$events" ] || die "Migration installed an extra host package"
 grep -q 'ext.ndkVersion = global' "$init.before-versions"
 ! grep -q 'ext.ndkVersion' "$init" || die "Global NDK override retained"
 grep -q 'abiFilters' "$init"
@@ -169,4 +196,4 @@ plan 'platforms;android-34' 'platforms;android-35' 'platforms;android-33'
 [ "$(grep -c 'android-34' "$events")" = 1 ]
 [ "$(grep -c 'android-35' "$events")" = 2 ]
 [ "$(grep -c 'android-33' "$events")" = 1 ]
-echo "PASS package validation, Java selection, migration, multiple revisions, interrupted install and retry"
+echo "PASS package validation, Java selection, custom Gradle settings, migration, multiple revisions, interrupted install and retry"

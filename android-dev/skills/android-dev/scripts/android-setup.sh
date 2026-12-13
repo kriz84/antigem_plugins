@@ -201,19 +201,8 @@ android_configure_host() {
 set -e
 # Gradle settings for every project in the container
 mkdir -p $GH
-f=$GH/gradle.properties
-touch \$f
-setp() { awk -F= -v key=\"\$1\" '{k=\$1; gsub(/^[ \\t]+|[ \\t]+$/, \"\", k); if(k!=key) print}' \"\$f\" > \"\$f.new\"; echo \"\$1=\$2\" >> \"\$f.new\"; mv \"\$f.new\" \"\$f\"; }
-setp android.builder.sdkDownload false
-setp org.gradle.java.installations.auto-download false
-if [ '$MIGRATE' != 1 ]; then
-    setp android.aapt2FromMavenOverride $AAPT2
-    setp org.gradle.jvmargs '-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
-    setp org.gradle.vfs.watch false
-    setp kotlin.compiler.execution.strategy in-process
-    setp org.gradle.workers.max 4
-    setp reactNativeArchitectures arm64-v8a
-fi
+$(declare -f android_write_gradle_settings)
+android_write_gradle_settings '$GH/gradle.properties' '$MIGRATE' '$AAPT2'
 mkdir -p $GH/init.d
 cat > $GH/init.d/antigem-arm64.gradle.new <<'INIT'
 // AntiGem (android-setup.sh sdk) v2. Keep the phone's ABI policy independent of each module's NDK.
@@ -364,10 +353,15 @@ step_packages() {
         fi
         if grep -q 'ext.ndkVersion' "$init" && [ "$MIGRATE" != 1 ]; then die "Review the old global NDK override, then confirm --migrate."; fi
     fi
-    need_in /usr/bin/curl base
+    if [ "${#packages[@]}" -gt 0 ]; then need_in /usr/bin/curl base; fi
     if [ "${#jdks[@]}" -gt 0 ]; then
         ubuntu_install "${jdks[@]}"
         JAVA_HOME_IN=$(android_java_home "$ROOTFS" "$DEB_ARCH") || die "No compatible OpenJDK found."
+    fi
+    # A migration without Android packages should only change the reviewed Gradle policy.
+    if [ "${#packages[@]}" -eq 0 ]; then
+        android_configure_host
+        return 0
     fi
     need_in "$JAVA_HOME_IN/bin/java" java
     IN_PATH=$JAVA_HOME_IN/bin:$IN_PATH

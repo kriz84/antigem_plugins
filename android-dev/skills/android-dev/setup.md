@@ -44,7 +44,8 @@ bash "$S/android-setup.sh" status
   release SHA-256 list. Ubuntu supplies Ninja. Unsupported versions remain unavailable.
 - The launcher chooses an installed Java 21 when available. Choose a JDK for one command with
   `ADEV_JAVA_VERSION=17 adev ./gradlew --version`. An older JDK may work with a legacy wrapper.
-- A fresh setup configures the ARM64 aapt2 path, Gradle memory, ABI rules and a shell profile. It disables AGP's
+- A fresh setup fills missing Gradle defaults for aapt2, memory, workers and ABI selection. It preserves custom
+  paths and build limits. It configures the shell profile and the phone ABI rules. It disables AGP's
   SDK auto-download and [Gradle Java toolchain provisioning](https://docs.gradle.org/current/userguide/toolchains.html#sec:provisioning).
   `adev` also supplies these settings to Gradle. Check `local.properties`, `ndkPath`, Gradle
   init scripts, wrapper and toolchains separately. Project code and other package managers can still download files.

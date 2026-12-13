@@ -2,6 +2,43 @@
 # Functions shared by the installer, its Ubuntu subprocesses and the isolated toolchain tests.
 # Adapt only the requested SDK package. Never redirect another module's ndkVersion or ndkPath.
 
+# Always disable provisioning in the managed setup. Fill in host defaults only if absent.
+android_write_gradle_settings() (
+    set -eu
+    local file=$1 migrate=$2 aapt2=$3 input=/dev/null tmp
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+        echo "Review the custom Gradle settings path before setup: $file" >&2
+        return 1
+    fi
+    if [ -f "$file" ]; then input=$file; fi
+    tmp=$(mktemp "$file.new.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    awk -v migrate="$migrate" -v aapt2="$aapt2" '
+        function defaultValue(key, value) { if (!(key in seen)) print key "=" value }
+        {
+            key = $0
+            sub(/^[[:space:]]+/, "", key)
+            sub(/[[:space:]:=].*/, "", key)
+            if (key == "android.builder.sdkDownload" || key == "org.gradle.java.installations.auto-download") next
+            seen[key] = 1
+            print
+        }
+        END {
+            print "android.builder.sdkDownload=false"
+            print "org.gradle.java.installations.auto-download=false"
+            if (migrate != 1) {
+                defaultValue("android.aapt2FromMavenOverride", aapt2)
+                defaultValue("org.gradle.jvmargs", "-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8")
+                defaultValue("org.gradle.vfs.watch", "false")
+                defaultValue("kotlin.compiler.execution.strategy", "in-process")
+                defaultValue("org.gradle.workers.max", "4")
+                defaultValue("reactNativeArchitectures", "arm64-v8a")
+            }
+        }' "$input" > "$tmp"
+    if [ -f "$file" ]; then chmod --reference="$file" "$tmp"; fi
+    mv -f -- "$tmp" "$file"
+)
+
 android_prepare_ndk() (
     set -eu
     local ndk=$1 llvm=$2 major=$3 toolchain resources headers command file name
