@@ -29,6 +29,7 @@ envs=(
     JAVA_HOME=$java_home
     ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
     ORG_GRADLE_PROJECT_android.builder.sdkDownload=false
+    "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.java.installations.auto-download=false"
     FLUTTER_SUPPRESS_ANALYTICS=true NEXT_TELEMETRY_DISABLED=1
     # React Native's CLI and Gradle plugin: no Metro / packager terminal window to open from proot
     RCT_NO_LAUNCH_PACKAGER=1
@@ -37,7 +38,7 @@ envs=(
     "ADEV_ALL_ABIS=${ADEV_ALL_ABIS:-}"
 )
 # Pass through a few settings when set
-for v in GRADLE_OPTS JAVA_OPTS ANDROID_SERIAL NODE_OPTIONS; do
+for v in JAVA_OPTS ANDROID_SERIAL NODE_OPTIONS; do
     [ -n "${!v:-}" ] && envs+=("$v=${!v}")
 done
 workdir=/root

@@ -205,6 +205,7 @@ f=$GH/gradle.properties
 touch \$f
 setp() { awk -F= -v key=\"\$1\" '{k=\$1; gsub(/^[ \\t]+|[ \\t]+$/, \"\", k); if(k!=key) print}' \"\$f\" > \"\$f.new\"; echo \"\$1=\$2\" >> \"\$f.new\"; mv \"\$f.new\" \"\$f\"; }
 setp android.builder.sdkDownload false
+setp org.gradle.java.installations.auto-download false
 if [ '$MIGRATE' != 1 ]; then
     setp android.aapt2FromMavenOverride $AAPT2
     setp org.gradle.jvmargs '-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'

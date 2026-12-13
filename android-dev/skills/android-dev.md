@@ -85,7 +85,7 @@ opens Android's installer for the user to confirm.
 
 For an existing project, review its Android SDK, Build-Tools, NDK, CMake and JDK requirements first.
 Use Settings → Android Development to select missing packages. The current `adev` launcher disables automatic
-SDK provisioning. A first build can still fetch Gradle distributions, libraries and Java toolchains.
+SDK and Java toolchain provisioning. A first build can still fetch Gradle distributions, plugins and libraries.
 
 ## 4. Work economically
 

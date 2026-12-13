@@ -44,7 +44,8 @@ bash "$S/android-setup.sh" status
 - The launcher chooses an installed Java 21 when available. Choose a JDK for one command with
   `ADEV_JAVA_VERSION=17 adev ./gradlew --version`. An older JDK may work with a legacy wrapper.
 - A fresh setup configures the ARM64 aapt2 path, Gradle memory, ABI rules and a shell profile. It disables AGP's
-  SDK auto-download. `adev` also supplies this property to Gradle. Check `local.properties`, `ndkPath`, Gradle
+  SDK auto-download and [Gradle Java toolchain provisioning](https://docs.gradle.org/current/userguide/toolchains.html#sec:provisioning).
+  `adev` also supplies these settings to Gradle. Check `local.properties`, `ndkPath`, Gradle
   init scripts, wrapper and toolchains separately. Project code and other package managers can still download files.
 - Flutter setup leaves Android license decisions to the package review. `flutter` and `flutter-release`
   install Flutter and optional emulation of its release compiler. `node`

@@ -112,6 +112,35 @@ grep -q 'abiFilters' "$init"
 grep -Fxq 'org.gradle.workers.max=2' "$GH/gradle.properties"
 grep -Fxq 'androidXbuilderXsdkDownload=keep' "$GH/gradle.properties"
 [ "$(grep -F 'android.builder.sdkDownload' "$GH/gradle.properties")" = android.builder.sdkDownload=false ]
+grep -Fxq 'org.gradle.java.installations.auto-download=false' "$GH/gradle.properties"
+# Run both launchers against isolated JDK paths, without chroot or proot.
+prefix="$tmp/termux"
+root="$prefix/var/lib/proot-distro/containers/ubuntu/rootfs"
+mkdir -p "$prefix/share/antigem-android" "$prefix/bin" "$root"
+cp "$scripts/android-toolchain.sh" "$prefix/share/antigem-android/"
+cp -a "$tmp/ubuntu/usr" "$root/"
+sed "s|/data/data/com.termux/files/usr|$prefix|g" "$scripts/adev" > "$tmp/adev"
+sed -e "s|/opt/antigem/android-sdk|$SDK|g" -e "s|/opt/antigem/share|$prefix/share|g" \
+    -e "s|android_java_home \"\"|android_java_home \"$root\"|g" "$scripts/adev-chroot" > "$tmp/adev-chroot"
+case "$(uname -m)" in x86_64) mv "$root/usr/lib/jvm/java-17-openjdk-arm64" "$root/usr/lib/jvm/java-17-openjdk-amd64" ;; esac
+cat > "$prefix/bin/proot-distro" <<'STUB'
+#!/bin/bash
+set -eu
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+STUB
+chmod +x "$prefix/bin/proot-distro"
+for launcher in adev adev-chroot; do
+    vars=$(ADEV_CONTAINER=ubuntu ADEV_JAVA_VERSION=17 GRADLE_OPTS=-Dexample=yes bash "$tmp/$launcher" \
+        printenv ORG_GRADLE_PROJECT_android.builder.sdkDownload GRADLE_OPTS JAVA_HOME)
+    grep -Fxq 'false' <<< "$vars"
+    grep -Fxq -- '-Dexample=yes -Dorg.gradle.java.installations.auto-download=false' <<< "$vars"
+    grep -q '^/usr/lib/jvm/java-17-openjdk-' <<< "$vars"
+    if ADEV_CONTAINER=ubuntu ADEV_JAVA_VERSION=21 bash "$tmp/$launcher" 'exit 0' 2>/dev/null; then
+        die "Accepted missing JDK"
+    fi
+done
 [ ! -e "$tmp/profile.d/antigem-android.sh" ]
 
 : > "$events"

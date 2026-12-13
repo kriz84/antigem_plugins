@@ -21,6 +21,7 @@ source /opt/antigem/share/antigem-android/android-toolchain.sh || exit 1
 JAVA_HOME=$(android_java_home "" "$DEB_ARCH" "${ADEV_JAVA_VERSION:-}") ||
     { echo "adev: select an installed JDK (ADEV_JAVA_VERSION)." >&2; exit 1; }
 export JAVA_HOME ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
+export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.java.installations.auto-download=false"
 export PATH="$JAVA_HOME/bin:$T/adev-bin:$T/flutter/bin:$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$PATH"
 export FLUTTER_SUPPRESS_ANALYTICS=true NEXT_TELEMETRY_DISABLED=1
 # React Native's CLI and Gradle plugin: no Metro / packager terminal window to open
