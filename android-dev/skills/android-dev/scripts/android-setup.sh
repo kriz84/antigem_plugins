@@ -266,12 +266,14 @@ fi
 
 # sdkmanager prompts only for licenses required by this selected package. Never run --licenses globally.
 android_install_one() {
-    local id=$1 path=$2
+    local id=$1 path=$2 channel=$CHANNEL
+    # There is only one shared platform-tools path. Do not select its preview in a mixed-channel plan.
+    [ "$id" != platform-tools ] || channel=0
     if [ "$REPAIR" != 1 ] && [ -f "$ROOTFS$SDK/$path/package.xml" ]; then
         say "$id already installed"
         return 0
     fi
-    inside "set +o pipefail; yes | sdkmanager --sdk_root='$SDK' --channel=$CHANNEL --install '$id'" ||
+    inside "set +o pipefail; yes | sdkmanager --sdk_root='$SDK' --channel=$channel --install '$id'" ||
         die "sdkmanager failed for $id"
     [ -f "$ROOTFS$SDK/$path/package.xml" ] || die "No package metadata after installing $id"
 }

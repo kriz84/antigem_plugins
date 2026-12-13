@@ -34,7 +34,7 @@ bash "$S/android-setup.sh" status
 ```
 
 - `--channel=0` is stable. Raise it to 1, 2 or 3 only for a reviewed preview. `--repair` rechecks selected
-  packages and their adapters. A retry skips completed packages. There is one shared `platform-tools` package.
+  packages and their adapters. A retry skips completed packages. The shared `platform-tools` path stays on the stable channel even in a mixed preview plan.
 - `--migrate` backs up an older AntiGem `init.d/antigem-arm64.gradle` as `.before-versions` and removes its
   global NDK override. It preserves the phone ABI and React Native rules. A custom file blocks migration.
   Never remove other NDK directories or rewrite a project's version constraints.

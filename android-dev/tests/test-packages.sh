@@ -34,7 +34,7 @@ inside() {
     local script="$1"
     bash -n -c "$script" || die "Invalid shell"
     case "$script" in
-        *'sdkmanager --sdk_root='*|*'setp android.builder.sdkDownload'*|'ln -sfn '*)
+        *'sdkmanager --sdk_root='*|*'setp android.builder.sdkDownload'*|'ln -sfn '*|'if [ -e '*)
             # Replace /etc only in the generated profile path. Run no actual package commands.
             PATH="$tmp/bin:/usr/bin:/bin" bash -c "${script//\/etc\/profile.d/$tmp\/profile.d}" ;;
         *'android_prepare_ndk '*|*'android_prepare_cmake '*) return 0 ;;
@@ -116,6 +116,9 @@ plan "${packages[@]}"
 [ ! -s "$events" ] || die "Downloaded an installed revision"
 plan --channel=3 --repair 'platforms;android-36'
 grep -Fxq -- '--channel=3 platforms;android-36' "$events"
+plan --channel=2 'platforms;android-canary-20261104' platform-tools
+grep -Fxq -- '--channel=2 platforms;android-canary-20261104' "$events"
+grep -Fxq -- '--channel=0 platform-tools' "$events"
 
 : > "$events"
 if ( export FAIL_ID='platforms;android-35'; plan 'platforms;android-34' "$FAIL_ID" 'platforms;android-33' ) 2>/dev/null; then
