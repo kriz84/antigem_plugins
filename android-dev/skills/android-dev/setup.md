@@ -38,7 +38,9 @@ bash "$S/android-setup.sh" status
 - `--migrate` backs up an older AntiGem `init.d/antigem-arm64.gradle` as `.before-versions` and removes its
   global NDK override. It preserves the phone ABI and React Native rules. A custom file blocks migration.
   Never remove other NDK directories or rewrite a project's version constraints.
-- On ARM64 the installer pairs r27 with LLVM 18 and r28 with LLVM 19 and tests compilation, linking and stripping.
+- On ARM64 the installer pairs r27 with LLVM 18, r28 with LLVM 19 and r29 with LLVM 21.
+  The adapter checks the selected NDK’s AndroidVersion.txt before testing compilation, linking and stripping.
+  Termux:X11 requests `ndk;29.0.14206865`. Select it alongside r27b when working on both Dev apps.
   The selected NDK uses Ubuntu's Make and Python 3 to parse manifests and generate compilation databases.
   CMake uses the matching [Kitware Linux aarch64 release](https://cmake.org/download/), verified against the
   release SHA-256 list. Ubuntu supplies Ninja. Unsupported versions remain unavailable.

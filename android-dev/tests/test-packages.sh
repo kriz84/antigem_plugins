@@ -78,7 +78,7 @@ reject step_packages --confirm 'ndk;27.1.12297006'
 reject plan 'platforms;android-37.1' # no bootstrap
 reject step_test compose
 for invalid in 'ndk;27.1.1;exit' 'build-tools;36.0.0 ' 'cmake;3.22.1/../bin' 'platforms;android-3..' \
-    'ndk;29.0.0' 'jdk;17.0' 'cmdline-tools;latest' '--channel=4' 'cmake;3.18.1' 'sdk'; do
+    'ndk;30.0.0' 'jdk;17.0' 'cmdline-tools;latest' '--channel=4' 'cmake;3.18.1' 'sdk'; do
     reject plan 'cmdline-tools;21.0' 'platforms;android-36' "$invalid"
 done
 
@@ -171,11 +171,12 @@ done
 [ ! -e "$tmp/profile.d/antigem-android.sh" ]
 
 : > "$events"
-packages=('platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'ndk;28.2.13676358')
+packages=('platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'ndk;28.2.13676358' 'ndk;29.0.14206865')
 plan "${packages[@]}" 'platforms;android-36'
-[ "$(grep -c '^--channel=0 ' "$events")" = 5 ]
+[ "$(grep -c '^--channel=0 ' "$events")" = 6 ]
 grep -Fxq 'apt clang-18 lld-18 llvm-18 make python3' "$events"
 grep -Fxq 'apt clang-19 lld-19 llvm-19 make python3' "$events"
+grep -Fxq 'apt clang-21 lld-21 llvm-21 make python3' "$events"
 [ "$(readlink "$SDK/build-tools/36.0.0/aapt2")" = /bin/true ]
 : > "$events"
 plan "${packages[@]}"

@@ -24,7 +24,7 @@ Read the first error of a failed build (`What went wrong`, `e:` lines, `error:`)
 
 Read the project's `ndkVersion`, `ndkPath`, CMake version and every module's ABI requirements. Look for an old
 `ext.ndkVersion` rule in `~/.gradle/init.d/antigem-arm64.gradle`. Review migration with the user (`setup.md`).
-The versioned installer adapts r27 and r28 separately, verifies the host compiler and keeps Android's headers,
+The versioned installer adapts r27, r28 and r29 separately, verifies the host compiler and keeps Android's headers,
 target libraries and compiler runtime. CMake must report the selected release when invoked from its SDK directory.
 If the required revision is unsupported, report that limitation and keep the original project settings.
 

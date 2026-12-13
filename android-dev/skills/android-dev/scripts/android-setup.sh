@@ -278,6 +278,7 @@ android_install_ndk() {
         case "$version" in
             27.*) major=18 ;;
             28.*) major=19 ;;
+            29.*) major=21 ;;
             *) die "No verified Linux ARM64 toolchain for NDK $version" ;;
         esac
         ubuntu_install "clang-$major" "lld-$major" "llvm-$major" make python3
@@ -313,7 +314,7 @@ step_packages() {
                         [[ " ${requested_jdks[*]} " == *" $version "* ]] || requested_jdks+=("$version")
                         continue ;;
                     'cmdline-tools;21.0') bootstrap=1 ;;
-                    'ndk;'*) if [ "$DEB_ARCH" = arm64 ] && [[ ! $id =~ ^ndk\;(27|28)\. ]]; then
+                    'ndk;'*) if [ "$DEB_ARCH" = arm64 ] && [[ ! $id =~ ^ndk\;(27|28|29)\. ]]; then
                         die "NDK revision not verified for ARM64: $id"
                     fi ;;
                     'cmake;'*) if [ "$DEB_ARCH" = arm64 ] && [[ ! $id =~ ^cmake\;(3\.(2[0-9]|3[0-9])|4\.[0-9]+)\.[0-9]+$ ]]; then

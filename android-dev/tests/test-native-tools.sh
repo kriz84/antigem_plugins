@@ -34,6 +34,15 @@ assert data and sys.argv[1] in str(data[0]), "different compiler in compile_comm
 PY
     echo "PASS $revision"
 )
+# Allow a single-revision SDK to verify e.g. the separate Termux:X11 build environment.
+if [ "$#" -gt 1 ]; then
+    shift
+    for revision in "$@"; do
+        [[ "$revision" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+        check_ndk "$revision" "ndk-$revision"
+    done
+    exit 0
+fi
 check_ndk 27.1.12297006 first
 check_ndk 28.2.13676358 second
 check_ndk 27.1.12297006 first-again
