@@ -157,7 +157,7 @@ root="$prefix/var/lib/proot-distro/containers/ubuntu/rootfs"
 mkdir -p "$prefix/share/antigem-android" "$prefix/bin" "$root"
 cp "$scripts/android-toolchain.sh" "$prefix/share/antigem-android/"
 cp -a "$tmp/ubuntu/usr" "$root/"
-sed "s|/data/data/com.termux/files/usr|$prefix|g" "$scripts/adev" > "$tmp/adev"
+sed -e "s|/data/data/com.termux/files/usr|$prefix|g" -e "s|HOME=/root|HOME=$tmp/launch-home|g" "$scripts/adev" > "$tmp/adev"
 sed -e "s|/opt/antigem/android-sdk|$SDK|g" -e "s|/opt/antigem/share|$prefix/share|g" \
     -e "s|android_java_home \"\"|android_java_home \"$root\"|g" "$scripts/adev-chroot" > "$tmp/adev-chroot"
 case "$(uname -m)" in x86_64) mv "$root/usr/lib/jvm/java-17-openjdk-arm64" "$root/usr/lib/jvm/java-17-openjdk-amd64" ;; esac
@@ -169,12 +169,18 @@ shift
 exec "$@"
 STUB
 chmod +x "$prefix/bin/proot-distro"
+mkdir -p "$tmp/launch-home"
+printf '%s\n' '# AntiGem build environment v1' 'export CMAKE_HOME=/test/kit JAVA_HOME=/test/other' > "$tmp/launch-home/.antigem-build-env.sh"
 for launcher in adev adev-chroot; do
+    export HOME="$tmp/launch-home"
     vars=$(ADEV_CONTAINER=ubuntu ADEV_JAVA_VERSION=17 GRADLE_OPTS=-Dexample=yes bash "$tmp/$launcher" \
-        printenv ORG_GRADLE_PROJECT_android.builder.sdkDownload GRADLE_OPTS JAVA_HOME)
+        printenv ORG_GRADLE_PROJECT_android.builder.sdkDownload GRADLE_OPTS JAVA_HOME CMAKE_HOME)
     grep -Fxq 'false' <<< "$vars"
     grep -Fxq -- '-Dexample=yes -Dorg.gradle.java.installations.auto-download=false' <<< "$vars"
     grep -q '^/usr/lib/jvm/java-17-openjdk-' <<< "$vars"
+    grep -Fxq /test/kit <<< "$vars"
+    [ "$(ADEV_CONTAINER=ubuntu bash "$tmp/$launcher" 'echo "$JAVA_HOME"')" = /test/other ]
+    [ "$(ADEV_CONTAINER=ubuntu bash "$tmp/$launcher" printf '%s' 'literal $HOME')" = 'literal $HOME' ]
     if ADEV_CONTAINER=ubuntu ADEV_JAVA_VERSION=21 bash "$tmp/$launcher" 'exit 0' 2>/dev/null; then
         die "Accepted missing JDK"
     fi

@@ -2,6 +2,23 @@
 # Functions shared by the installer, its Ubuntu subprocesses and the isolated toolchain tests.
 # Adapt only the requested SDK package. Never redirect another module's ndkVersion or ndkPath.
 
+# User launchers only. Never load a user's profile during a privileged installation.
+android_user_environment() {
+    local tools=$1 explicit=$2 default_java=$JAVA_HOME d profile="$HOME/.antigem-build-env.sh"
+    for d in "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/cmdline-tools/latest/bin" "$tools/node/bin" \
+            "$tools/flutter/bin" "$tools/adev-bin"; do
+        [ -d "$d" ] || continue
+        case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac
+    done
+    if [ -f "$profile" ] && [ ! -L "$profile" ] && [ -O "$profile" ] &&
+            [ "$(head -1 "$profile")" = '# AntiGem build environment v1' ]; then
+        . "$profile"
+    fi
+    if [ -n "$explicit" ]; then JAVA_HOME=$default_java; fi
+    case "$PATH:" in "$JAVA_HOME/bin:"*) ;; *) PATH="$JAVA_HOME/bin:$PATH" ;; esac
+    export PATH JAVA_HOME
+}
+
 # Always disable provisioning in the managed setup. Fill in host defaults only if absent.
 android_write_gradle_settings() (
     set -eu

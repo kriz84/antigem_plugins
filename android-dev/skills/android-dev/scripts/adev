@@ -25,7 +25,7 @@ java_home=$(android_java_home "$P/var/lib/proot-distro/containers/$C/rootfs" "$a
     { echo "adev: select an installed JDK (ADEV_JAVA_VERSION)." >&2; exit 1; }
 envs=(
     HOME=/root "TERM=${TERM:-xterm-256color}" LANG=C.UTF-8 LC_ALL=C.UTF-8
-    PATH=$java_home/bin:/root/tools/adev-bin:/root/tools/flutter/bin:/root/tools/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     JAVA_HOME=$java_home
     ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
     ORG_GRADLE_PROJECT_android.builder.sdkDownload=false
@@ -50,7 +50,12 @@ esac
 login=(proot-distro login "$C" --shared-tmp -b "$H:/data/user/0/com.termux/files/home" -w "$workdir" --)
 
 if [ $# -eq 0 ]; then
-    exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -l
+    set -- /bin/bash -l
+elif [ $# -eq 1 ]; then
+    set -- /bin/bash -c "$1"
 fi
-if [ $# -eq 1 ]; then exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -c "$1"; fi
-exec "${login[@]}" /usr/bin/env -i "${envs[@]}" "$@"
+# Run the helper in Ubuntu so that directory checks and the active user's settings use the right root.
+exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -c "$(declare -f android_user_environment)"'
+android_user_environment /root/tools "$1"
+shift
+exec "$@"' _ "${ADEV_JAVA_VERSION:-}" "$@"
