@@ -13,8 +13,7 @@ adev flutter build apk --release      # build/app/outputs/flutter-apk/app-releas
 ```
 
 `adev-new flutter` runs `flutter create --platforms android` and then:
-- removes `ndkVersion = flutter.ndkVersion` from `android/app/build.gradle.kts`. Otherwise AGP downloads Google's
-  x86-64 NDK (≈700 MB) that cannot run here.
+- keeps `ndkVersion = flutter.ndkVersion`. Check the revision required by that Flutter installation before building.
 - sets `applicationId` to `--package` and keeps the `namespace` (the Kotlin package of `MainActivity`). Never change
   the namespace without moving `MainActivity.kt`, or the app crashes on start with `ClassNotFoundException`.
 
@@ -30,7 +29,7 @@ Write the app in `lib/main.dart` and add packages with `adev flutter pub add <na
   Linux. The `flutter-release` step runs it through Termux's `qemu-x86_64` (with Ubuntu's x86-64 C library), via
   wrappers in `bin/cache/artifacts/engine/<target>/linux-arm64/gen_snapshot`. Under emulation that compile takes
   about 1–3 minutes for a small app, longer for big ones. Debug builds (JIT) do not use it.
-- `.so` files are stripped by the strip-only NDK (`setup.md`), so APK sizes are normal.
+- For native libraries check the selected NDK and its `llvm-strip` (`setup.md`).
 - Flutter prints `Woah! You appear to be trying to run flutter as root`: harmless (the container user is root).
 - After `flutter upgrade` or a Flutter update by the setup, rerun `android-setup.sh flutter-release` if a release
   build says it cannot find `linux-arm64/gen_snapshot`. The flutter step already does this when qemu is installed.

@@ -349,7 +349,7 @@ ${sum:+distributionSha256Sum=$sum
 zipStorePath=wrapper/dists
 EOF
     ok "Compose project '$app' ($pkg) created in $dir"
-    android_runs "adev ./gradlew assembleDebug --console=plain" "app/build/outputs/apk/debug/app-debug.apk"
+    android_runs "adev ./gradlew assembleDebug --console=plain -Pandroid.builder.sdkDownload=false" "app/build/outputs/apk/debug/app-debug.apk"
     echo "Build:  cd $dir && adev ./gradlew assembleDebug"
     echo "APK:    $dir/app/build/outputs/apk/debug/app-debug.apk"
 }
@@ -361,8 +361,7 @@ new_flutter() {
     say "flutter create ($project, $pkg)…"
     mkdir -p "$(dirname "$dir")"
     adev "flutter create --org '$org' --project-name '$project' --platforms android '$dir'" || die "flutter create failed"
-    # The NDK is only needed for C/C++; Google's has no arm64 Linux build (AGP would download 700 MB of x86 tools)
-    sed -i '/^ *ndkVersion *= *flutter.ndkVersion/d' "$dir/android/app/build.gradle.kts" 2>/dev/null
+    # Keep the template's ndkVersion so the package picker can identify the required NDK.
     # flutter create names the package <org>.<project>; use the one asked for
     if [ "$org.$project" != "$pkg" ]; then
         # only the applicationId: the namespace must stay the Kotlin package of MainActivity
@@ -385,9 +384,9 @@ new_rn() {
     adev "npx --yes @react-native-community/cli@latest init '$app' --directory '$dir' --package-name '$pkg' --skip-git-init --install-pods false --pm npm" \
         || die "react-native init failed"
     ok "React Native project '$app' created in $dir"
-    android_runs "adev ./gradlew assembleDebug --console=plain" "app/build/outputs/apk/debug/app-debug.apk" "android" \
+    android_runs "adev ./gradlew assembleDebug --console=plain -Pandroid.builder.sdkDownload=false" "app/build/outputs/apk/debug/app-debug.apk" "android" \
         "$(run_cmd "Start Metro" "adev npx react-native start --port 8081")"
-    echo "Build:  cd $dir/android && adev ./gradlew assembleDebug   (needs the ndk step: React Native compiles C++)"
+    echo "Build:  cd $dir/android && adev ./gradlew assembleDebug   (select the project NDK and CMake first)"
     echo "Debug APKs load JS from Metro: cd $dir && adev npx react-native start"
     echo "APK:    $dir/android/app/build/outputs/apk/debug/app-debug.apk"
 }

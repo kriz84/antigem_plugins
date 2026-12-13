@@ -1,0 +1,130 @@
+#!/bin/bash
+# Non-root, offline regression tests. Stub all external package operations.
+set -euo pipefail
+scripts="$(cd "$(dirname "$0")/../skills/android-dev/scripts" && pwd)"
+source "$scripts/android-toolchain.sh"
+# Import the production functions only. Never invoke the dispatcher or proot.
+source <(sed -n '/^android_bootstrap() {/,/^step_flutter() {/ { /^step_flutter() {/!p; }' "$scripts/android-setup.sh")
+source <(sed -n '/^step_test() {/,/^installed() {/ { /^installed() {/!p; }' "$scripts/android-setup.sh")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+SDK="$tmp/sdk"
+GH="$tmp/gradle"
+AAPT2=/bin/true
+ADB="$tmp/adb"
+QEMU="$tmp/qemu"
+T="$tmp/tools"
+ROOTFS=""
+IN_PATH=/bin
+U=""
+RUNTIME=chroot
+DEB_ARCH=arm64
+JAVA_HOME_IN=/fake/jdk
+events="$tmp/events"
+init="$GH/init.d/antigem-arm64.gradle"
+mkdir -p "$GH/init.d" "$tmp/profile.d" "$tmp/bin"
+touch "$events"
+die() { echo "$*" >&2; exit 1; }
+say() { :; }
+ok() { :; }
+give_user() { :; }
+need_in() { :; }
+ubuntu_install() { echo "apt $*" >> "$events"; }
+inside() {
+    local script="$1"
+    bash -n -c "$script" || die "Invalid shell"
+    case "$script" in
+        *'sdkmanager --sdk_root='*|*'setp android.builder.sdkDownload'*|'ln -sfn '*)
+            # Replace /etc only in the generated profile path. Run no actual package commands.
+            PATH="$tmp/bin:/usr/bin:/bin" bash -c "${script//\/etc\/profile.d/$tmp\/profile.d}" ;;
+        *'android_prepare_ndk '*|*'android_prepare_cmake '*) return 0 ;;
+        *) die "Unmocked command" ;;
+    esac
+}
+export events SDK
+cat > "$tmp/bin/sdkmanager" <<'STUB'
+#!/bin/bash
+set -eu
+[ "$#" = 4 ] && [ "$1" = "--sdk_root=$SDK" ] && [ "$3" = --install ] || exit 23
+echo "$2 $4" >> "$events"
+if [[ "$4" == "${FAIL_ID:-}" ]]; then exit 31; fi
+dir="$SDK/${4/;/\/}"
+mkdir -p "$dir"
+touch "$dir/package.xml"
+case "$4" in
+    platforms*) touch "$dir/android.jar" ;;
+    ndk*) touch "$dir/source.properties" ;;
+esac
+STUB
+chmod +x "$tmp/bin/sdkmanager"
+android_ndk_ready() { [ -f "$1/source.properties" ]; }
+reject() {
+    local before
+    before=$(wc -l < "$events")
+    if ( "$@" ) >"$tmp/error" 2>&1; then die "Expected rejection: $*"; fi
+    [ "$before" = "$(wc -l < "$events")" ] || die "Side effects before validation: $*"
+}
+plan() { step_packages --confirm --accept-licenses "$@"; }
+
+reject step_packages
+reject plan
+reject step_packages 'jdk;17'
+reject step_packages --accept-licenses 'platform-tools'
+reject step_packages --confirm 'ndk;27.1.12297006'
+reject plan 'platforms;android-37.1' # no bootstrap
+reject step_test compose
+for invalid in 'ndk;27.1.1;exit' 'build-tools;36.0.0 ' 'cmake;3.22.1/../bin' 'platforms;android-3..' \
+    'ndk;29.0.0' 'jdk;17.0' 'cmdline-tools;latest' '--channel=4' 'cmake;3.18.1' 'sdk'; do
+    reject plan 'cmdline-tools;21.0' 'platforms;android-36' "$invalid"
+done
+
+mkdir -p "$tmp/ubuntu/usr/lib/jvm/java-17-openjdk-arm64/bin"
+ln -s /bin/true "$tmp/ubuntu/usr/lib/jvm/java-17-openjdk-arm64/bin/javac"
+[ "$(android_java_home "$tmp/ubuntu" arm64)" = /usr/lib/jvm/java-17-openjdk-arm64 ]
+reject android_java_home "$tmp/ubuntu" arm64 21
+reject android_java_home "$tmp/ubuntu" arm64 '../17'
+( ROOTFS="$tmp/ubuntu"; step_packages --confirm 'jdk;17' )
+[ ! -s "$events" ]
+( ROOTFS="$tmp/ubuntu"; step_packages --confirm 'jdk;8' 'jdk;11' 'jdk;8' )
+grep -Fxq 'apt openjdk-8-jdk-headless openjdk-11-jdk-headless' "$events"
+
+mkdir -p "$SDK/cmdline-tools/latest/lib"
+touch "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar"
+echo 'ext.ndkVersion = custom' > "$init"
+reject plan --migrate 'platforms;android-36'
+printf '%s\n' '// AntiGem (android-setup.sh sdk)' 'ext.ndkVersion = global' > "$init"
+printf '%s\n' 'android.builder.sdkDownload = true' 'androidXbuilderXsdkDownload=keep' 'org.gradle.workers.max=2' > "$GH/gradle.properties"
+reject plan 'platforms;android-36'
+step_packages --confirm --migrate
+grep -q 'ext.ndkVersion = global' "$init.before-versions"
+! grep -q 'ext.ndkVersion' "$init" || die "Global NDK override retained"
+grep -q 'abiFilters' "$init"
+grep -Fxq 'org.gradle.workers.max=2' "$GH/gradle.properties"
+grep -Fxq 'androidXbuilderXsdkDownload=keep' "$GH/gradle.properties"
+[ "$(grep -F 'android.builder.sdkDownload' "$GH/gradle.properties")" = android.builder.sdkDownload=false ]
+[ ! -e "$tmp/profile.d/antigem-android.sh" ]
+
+: > "$events"
+packages=('platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'ndk;28.2.13676358')
+plan "${packages[@]}" 'platforms;android-36'
+[ "$(grep -c '^--channel=0 ' "$events")" = 5 ]
+grep -Fxq 'apt clang-18 lld-18 llvm-18 make' "$events"
+grep -Fxq 'apt clang-19 lld-19 llvm-19 make' "$events"
+[ "$(readlink "$SDK/build-tools/36.0.0/aapt2")" = /bin/true ]
+: > "$events"
+plan "${packages[@]}"
+[ ! -s "$events" ] || die "Downloaded an installed revision"
+plan --channel=3 --repair 'platforms;android-36'
+grep -Fxq -- '--channel=3 platforms;android-36' "$events"
+
+: > "$events"
+if ( export FAIL_ID='platforms;android-35'; plan 'platforms;android-34' "$FAIL_ID" 'platforms;android-33' ) 2>/dev/null; then
+    die "Ignored failed package"
+fi
+[ -f "$SDK/platforms/android-34/android.jar" ]
+[ ! -e "$SDK/platforms/android-33" ]
+plan 'platforms;android-34' 'platforms;android-35' 'platforms;android-33'
+[ "$(grep -c 'android-34' "$events")" = 1 ]
+[ "$(grep -c 'android-35' "$events")" = 2 ]
+[ "$(grep -c 'android-33' "$events")" = 1 ]
+echo "PASS package validation, Java selection, migration, multiple revisions, interrupted install and retry"

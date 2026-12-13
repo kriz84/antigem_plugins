@@ -1,4 +1,5 @@
 {
- "version": "1.1.0",
- "files": ["android-setup.sh", "adev", "adev-new", "adev-chroot"]
+ "version": "1.2.0",
+ "packageApi": 2,
+ "files": ["android-setup.sh", "android-toolchain.sh", "adev", "adev-new", "adev-chroot"]
 }

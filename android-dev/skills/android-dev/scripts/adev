@@ -15,15 +15,20 @@ C="${ADEV_CONTAINER:-ubuntu}"
 SDK=/root/android-sdk
 
 if [ ! -d "$P/var/lib/proot-distro/containers/$C/rootfs/usr" ]; then
-    echo "adev: the '$C' container is not installed (AntiGem Settings → Android Development, or: bash $P/share/antigem-android/android-setup.sh kotlin)." >&2
+    echo "adev: the '$C' container is not installed (AntiGem Settings → Android Development, or: bash $P/share/antigem-android/android-setup.sh help)." >&2
     exit 1
 fi
 
+source "$P/share/antigem-android/android-toolchain.sh" || exit 1
+case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+java_home=$(android_java_home "$P/var/lib/proot-distro/containers/$C/rootfs" "$arch" "${ADEV_JAVA_VERSION:-}") ||
+    { echo "adev: select an installed JDK (ADEV_JAVA_VERSION)." >&2; exit 1; }
 envs=(
     HOME=/root "TERM=${TERM:-xterm-256color}" LANG=C.UTF-8 LC_ALL=C.UTF-8
-    PATH=/root/tools/adev-bin:/root/tools/flutter/bin:/root/tools/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
+    PATH=$java_home/bin:/root/tools/adev-bin:/root/tools/flutter/bin:/root/tools/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    JAVA_HOME=$java_home
     ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
+    ORG_GRADLE_PROJECT_android.builder.sdkDownload=false
     FLUTTER_SUPPRESS_ANALYTICS=true NEXT_TELEMETRY_DISABLED=1
     # React Native's CLI and Gradle plugin: no Metro / packager terminal window to open from proot
     RCT_NO_LAUNCH_PACKAGER=1
@@ -46,4 +51,5 @@ login=(proot-distro login "$C" --shared-tmp -b "$H:/data/user/0/com.termux/files
 if [ $# -eq 0 ]; then
     exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -l
 fi
-exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -c "$*"
+if [ $# -eq 1 ]; then exec "${login[@]}" /usr/bin/env -i "${envs[@]}" /bin/bash -c "$1"; fi
+exec "${login[@]}" /usr/bin/env -i "${envs[@]}" "$@"

@@ -40,8 +40,8 @@ Components dependency; Compose's `MaterialTheme` styles the UI.
   Room (needs KSP: `com.google.devtools.ksp` plugin with the version matching Kotlin), Retrofit / OkHttp, Coil.
 - Permissions go in `AndroidManifest.xml`; ask for dangerous ones at run time
   (`rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())`).
-- New SDK platform (`compileSdk = 37`): Gradle downloads `platforms;android-37` by itself, or
-  `adev "sdkmanager 'platforms;android-37'"`.
+- Compare `compileSdk` and `compileSdkMinor` with installed platform revisions. Select missing packages explicitly
+  in Settings → Android Development (`setup.md`). Android 37.0 and 37.1 are separate packages.
 
 ## Java or XML views instead of Compose
 
@@ -75,6 +75,5 @@ environment variables, never committed. Ask the user for the passwords; do not i
 
 ## Existing projects
 
-A project from Android Studio builds the same way. If it pins an old Gradle / AGP, it usually still works with
-Java 21 from AGP 8.2 / Gradle 8.5 on; older ones need upgrading (`troubleshooting.md`). Keep the wrapper the
-project has unless the build fails because of it.
+Keep the project's wrapper, AGP and native tool versions. Select a compatible JDK per invocation with
+`ADEV_JAVA_VERSION=17 adev ./gradlew --version` after reviewing the wrapper download. See `setup.md`.
