@@ -46,7 +46,8 @@ bash "$S/android-setup.sh" status
 - A fresh setup configures the ARM64 aapt2 path, Gradle memory, ABI rules and a shell profile. It disables AGP's
   SDK auto-download. `adev` also supplies this property to Gradle. Check `local.properties`, `ndkPath`, Gradle
   init scripts, wrapper and toolchains separately. Project code and other package managers can still download files.
-- `flutter` and `flutter-release` install Flutter and optional emulation of its release compiler. `node`
+- Flutter setup leaves Android license decisions to the package review. `flutter` and `flutter-release`
+  install Flutter and optional emulation of its release compiler. `node`
   installs Node for React Native. `adb` installs the host's Android device tools.
 - After approval, `bash "$S/android-setup.sh" test compose --confirm-build` creates a sample under
   `~/AndroidProjects` and builds it. This can fetch the wrapper and dependencies. The Compose sample needs

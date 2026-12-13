@@ -13,7 +13,7 @@
       "path": "android-dev",
       "id": "android-dev",
       "name": "Android Development",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "description": "Skill for building Android apps on the phone (Kotlin / Compose, Flutter, React Native): set up the tools, create projects, build and install APKs.",
       "icon": "icon.svg"
     },

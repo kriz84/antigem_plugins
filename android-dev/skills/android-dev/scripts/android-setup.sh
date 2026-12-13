@@ -350,6 +350,12 @@ step_packages() {
     if [ ! -f "$ROOTFS$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" ] && [ "$bootstrap" != 1 ]; then
         die "Include 'cmdline-tools;21.0' in the plan for this new SDK."
     fi
+    if [ "$bootstrap" = 1 ] && [ -e "$ROOTFS$SDK/cmdline-tools/latest" ]; then
+        local cli="$ROOTFS$SDK/cmdline-tools/latest"
+        [ -x "$cli/bin/sdkmanager" ] && [ -f "$cli/lib/sdkmanager-classpath.jar" ] &&
+            grep -qE '^Pkg\.Revision[[:space:]]*=[[:space:]]*21\.0[[:space:]]*$' "$cli/source.properties" ||
+            die "A different or incomplete cmdline-tools/latest exists. Review it before setting up 21.0."
+    fi
     local init="$ROOTFS$GH/init.d/antigem-arm64.gradle"
     if [ -e "$init" ]; then
         if [ "$bootstrap" = 1 ] || [ "$MIGRATE" = 1 ]; then
@@ -444,7 +450,6 @@ flutter --disable-analytics >/dev/null 2>&1 || true
 dart --disable-analytics >/dev/null 2>&1 || true
 flutter config --no-analytics --android-sdk $SDK --no-enable-web --no-enable-linux-desktop >/dev/null
 flutter precache --android --no-ios --no-web --no-linux --no-windows --no-macos --no-fuchsia
-yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 flutter --version
 " || die "Flutter install failed"
     write_flutter_wrapper

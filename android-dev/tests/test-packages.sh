@@ -3,6 +3,10 @@
 set -euo pipefail
 scripts="$(cd "$(dirname "$0")/../skills/android-dev/scripts" && pwd)"
 source "$scripts/android-toolchain.sh"
+if grep -Eq 'flutter doctor --android-licenses|sdkmanager --licenses' "$scripts/android-setup.sh"; then
+    echo "Setup must limit license acceptance to explicitly selected packages" >&2
+    exit 1
+fi
 # Import the production functions only. Never invoke the dispatcher or proot.
 source <(sed -n '/^android_bootstrap() {/,/^step_flutter() {/ { /^step_flutter() {/!p; }' "$scripts/android-setup.sh")
 source <(sed -n '/^step_test() {/,/^installed() {/ { /^installed() {/!p; }' "$scripts/android-setup.sh")
@@ -90,6 +94,12 @@ grep -Fxq 'apt openjdk-8-jdk-headless openjdk-11-jdk-headless' "$events"
 
 mkdir -p "$SDK/cmdline-tools/latest/lib"
 touch "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar"
+mkdir -p "$SDK/cmdline-tools/latest/bin"
+ln -s /bin/true "$SDK/cmdline-tools/latest/bin/sdkmanager"
+echo 'Pkg.Revision=19.0' > "$SDK/cmdline-tools/latest/source.properties"
+reject plan 'jdk;17' 'cmdline-tools;21.0'
+grep -q 'different or incomplete' "$tmp/error"
+echo 'Pkg.Revision=21.0' > "$SDK/cmdline-tools/latest/source.properties"
 echo 'ext.ndkVersion = custom' > "$init"
 reject plan --migrate 'platforms;android-36'
 printf '%s\n' '// AntiGem (android-setup.sh sdk)' 'ext.ndkVersion = global' > "$init"

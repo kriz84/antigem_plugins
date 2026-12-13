@@ -83,8 +83,9 @@ On ARM64 verify that the host programs run. See `troubleshooting.md` for unavail
 Then install it (`run-on-phone.md`): `adb install -r <apk>` when adb is connected, else `termux-open <apk>`
 opens Android's installer for the user to confirm.
 
-An existing project (cloned, or from the user) builds the same way, as long as it is in the Termux home. Its
-first build may need SDK platforms it targets; Gradle downloads them by itself (the licenses are accepted).
+For an existing project, review its Android SDK, Build-Tools, NDK, CMake and JDK requirements first.
+Use Settings → Android Development to select missing packages. The current `adev` launcher disables automatic
+SDK provisioning. A first build can still fetch Gradle distributions, libraries and Java toolchains.
 
 ## 4. Work economically
 
