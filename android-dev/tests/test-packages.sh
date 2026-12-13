@@ -15,6 +15,7 @@ trap 'rm -rf "$tmp"' EXIT
 SDK="$tmp/sdk"
 GH="$tmp/gradle"
 AAPT2=/bin/true
+ZIPALIGN="$tmp/zipalign"
 ADB="$tmp/adb"
 QEMU="$tmp/qemu"
 T="$tmp/tools"
@@ -33,12 +34,15 @@ say() { :; }
 ok() { :; }
 give_user() { :; }
 need_in() { :; }
-ubuntu_install() { echo "apt $*" >> "$events"; }
+ubuntu_install() {
+    echo "apt $*" >> "$events"
+    if [ "$*" = zipalign ]; then ln -s /bin/true "$ZIPALIGN"; fi
+}
 inside() {
     local script="$1"
     bash -n -c "$script" || die "Invalid shell"
     case "$script" in
-        *'sdkmanager --sdk_root='*|*'android_write_gradle_settings '*|'ln -sfn '*|'if [ -e '*)
+        *'sdkmanager --sdk_root='*|*'android_write_gradle_settings '*|'test -x '*|'ln -sfn '*|'if [ -e '*)
             # Replace /etc only in the generated profile path. Run no actual package commands.
             PATH="$tmp/bin:/usr/bin:/bin" bash -c "${script//\/etc\/profile.d/$tmp\/profile.d}" ;;
         *'android_prepare_ndk '*|*'android_prepare_cmake '*) return 0 ;;
@@ -123,6 +127,13 @@ echo 'Pkg.Revision=21.0' > "$SDK/cmdline-tools/latest/source.properties"
     ln -s "$props" "$GH/link"
     reject android_write_gradle_settings "$GH/link" 0 /usr/bin/aapt2
     [ -L "$GH/link" ]
+    mkdir -p "$T/node/bin" "$SDK/platform-tools"
+    (
+        export PATH=/usr/bin:/bin
+        . "$tmp/profile.d/antigem-android.sh"
+        . "$tmp/profile.d/antigem-android.sh"
+        [ "$PATH" = "$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:/usr/bin:/bin" ]
+    )
     rm "$tmp/profile.d/antigem-android.sh"
 )
 echo 'ext.ndkVersion = custom' > "$init"
@@ -178,6 +189,15 @@ grep -Fxq 'apt clang-18 lld-18 llvm-18 make python3' "$events"
 grep -Fxq 'apt clang-19 lld-19 llvm-19 make python3' "$events"
 grep -Fxq 'apt clang-21 lld-21 llvm-21 make python3' "$events"
 [ "$(readlink "$SDK/build-tools/36.0.0/aapt2")" = /bin/true ]
+grep -Fxq 'apt zipalign' "$events"
+[ "$(readlink "$SDK/build-tools/36.0.0/zipalign")" = "$ZIPALIGN" ]
+# Repair an existing foreign binary even if sdkmanager already considers the package installed.
+rm "$SDK/build-tools/36.0.0/zipalign"
+echo foreign > "$SDK/build-tools/36.0.0/zipalign"
+plan 'build-tools;36.0.0'
+[ "$(readlink "$SDK/build-tools/36.0.0/zipalign")" = "$ZIPALIGN" ]
+( DEB_ARCH=amd64; plan 'build-tools;35.0.0' )
+[ ! -e "$SDK/build-tools/35.0.0/zipalign" ]
 : > "$events"
 plan "${packages[@]}"
 [ ! -s "$events" ] || die "Downloaded an installed revision"

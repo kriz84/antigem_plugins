@@ -44,6 +44,9 @@ bash "$S/android-setup.sh" status
   The selected NDK uses Ubuntu's Make and Python 3 to parse manifests and generate compilation databases.
   CMake uses the matching [Kitware Linux aarch64 release](https://cmake.org/download/), verified against the
   release SHA-256 list. Ubuntu supplies Ninja. Unsupported versions remain unavailable.
+- For a selected Build-Tools revision on ARM64, setup also prepares Ubuntu's `zipalign` in that revision.
+  Older Ubuntu releases of this tool can check `zipalign -c 4` but may lack `-P 16`. Use a recent native
+  build when checking 16 KiB alignment. A fresh login profile includes only installed tool directories.
 - The launcher chooses an installed Java 21 when available. Choose a JDK for one command with
   `ADEV_JAVA_VERSION=17 adev ./gradlew --version`. An older JDK may work with a legacy wrapper.
 - A fresh setup fills missing Gradle defaults for aapt2, memory, workers and ABI selection. It preserves custom

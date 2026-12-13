@@ -127,6 +127,7 @@ termux_install() {
     apt-get install -y -q $KEEP "$@" || die "Could not install $* in Termux"
 }
 
+ZIPALIGN=/usr/bin/zipalign
 IN_UPDATED=""
 ubuntu_install() {
     need_container
@@ -246,7 +247,13 @@ if [ '$MIGRATE' != 1 ]; then
 cat > /etc/profile.d/antigem-android.sh <<'PROFILE'
 export JAVA_HOME=$JAVA_HOME_IN
 export ANDROID_HOME=$SDK ANDROID_SDK_ROOT=$SDK
-export PATH=$JAVA_HOME_IN/bin:$T/adev-bin:$T/flutter/bin:$T/node/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:\$PATH
+# Add only installed components. Re-reading this profile must not duplicate entries.
+for _ag_dir in $SDK/platform-tools $SDK/cmdline-tools/latest/bin $T/node/bin $T/flutter/bin $T/adev-bin $JAVA_HOME_IN/bin; do
+    [ -d \"\$_ag_dir\" ] || continue
+    case :\$PATH: in *:\"\$_ag_dir\":*) ;; *) PATH=\$_ag_dir:\$PATH ;; esac
+done
+unset _ag_dir
+export PATH
 PROFILE
 fi
 " || die "Cannot configure the Android tools in Ubuntu"
@@ -400,6 +407,12 @@ android_prepare_cmake '$SDK/cmake/$version' '$version'" || die "CMake $version c
                 android_install_one "$id" "build-tools/$version"
                 inside "ln -sfn '$AAPT2' '$SDK/build-tools/$version/aapt2' && '$SDK/build-tools/$version/aapt2' version" ||
                     die "Cannot prepare aapt2 for $id"
+                if [ "$DEB_ARCH" = arm64 ]; then
+                    # Google's Linux zipalign is x86-64. Adapt only the selected directory.
+                    if ! inside "test -x '$ZIPALIGN'"; then ubuntu_install zipalign; fi
+                    inside "test -x '$ZIPALIGN' && ln -sfn '$ZIPALIGN' '$SDK/build-tools/$version/zipalign'" ||
+                        die "Cannot prepare Ubuntu zipalign for $id"
+                fi
                 ;;
             platform-tools)
                 android_install_one "$id" platform-tools
