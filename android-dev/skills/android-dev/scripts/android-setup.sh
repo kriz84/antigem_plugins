@@ -291,7 +291,7 @@ android_install_ndk() {
             28.*) major=19 ;;
             *) die "No verified Linux ARM64 toolchain for NDK $version" ;;
         esac
-        ubuntu_install "clang-$major" "lld-$major" "llvm-$major" make
+        ubuntu_install "clang-$major" "lld-$major" "llvm-$major" make python3
     fi
     android_install_one "ndk;$version" "ndk/$version"
     if [ "$DEB_ARCH" = arm64 ]; then

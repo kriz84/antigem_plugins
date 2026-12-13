@@ -147,8 +147,8 @@ done
 packages=('platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'ndk;28.2.13676358')
 plan "${packages[@]}" 'platforms;android-36'
 [ "$(grep -c '^--channel=0 ' "$events")" = 5 ]
-grep -Fxq 'apt clang-18 lld-18 llvm-18 make' "$events"
-grep -Fxq 'apt clang-19 lld-19 llvm-19 make' "$events"
+grep -Fxq 'apt clang-18 lld-18 llvm-18 make python3' "$events"
+grep -Fxq 'apt clang-19 lld-19 llvm-19 make python3' "$events"
 [ "$(readlink "$SDK/build-tools/36.0.0/aapt2")" = /bin/true ]
 : > "$events"
 plan "${packages[@]}"

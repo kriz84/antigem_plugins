@@ -39,6 +39,7 @@ bash "$S/android-setup.sh" status
   global NDK override. It preserves the phone ABI and React Native rules. A custom file blocks migration.
   Never remove other NDK directories or rewrite a project's version constraints.
 - On ARM64 the installer pairs r27 with LLVM 18 and r28 with LLVM 19 and tests compilation, linking and stripping.
+  The selected NDK uses Ubuntu's Make and Python 3 to parse manifests and generate compilation databases.
   CMake uses the matching [Kitware Linux aarch64 release](https://cmake.org/download/), verified against the
   release SHA-256 list. Ubuntu supplies Ninja. Unsupported versions remain unavailable.
 - The launcher chooses an installed Java 21 when available. Choose a JDK for one command with
@@ -53,6 +54,14 @@ bash "$S/android-setup.sh" status
 - After approval, `bash "$S/android-setup.sh" test compose --confirm-build` creates a sample under
   `~/AndroidProjects` and builds it. This can fetch the wrapper and dependencies. The Compose sample needs
   Android 37 and Build-Tools 36.0.0. Other test projects use `flutter` or `rn`.
+
+## Checking an existing setup
+
+From the plugin repository, `bash android-dev/tests/test-packages.sh` tests plan validation, launchers,
+migration and retries with local fixtures. To exercise a prepared SDK on ARM64, run
+`bash android-dev/tests/test-native-tools.sh "$ANDROID_HOME"`. It uses NDK 27.1.12297006, then
+28.2.13676358, then 27.1 again. It checks the headers and the compiler in each compilation database.
+It also checks CMake 3.22.1 and 3.31.6 with Ninja. Both tests work offline in temporary directories.
 
 ## Other commands
 

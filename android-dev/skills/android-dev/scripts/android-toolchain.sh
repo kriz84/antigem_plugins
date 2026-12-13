@@ -55,8 +55,13 @@ WRAPPER
         sed -i '/^case \$HOST_ARCH in$/a\  aarch64) HOST_ARCH=x86_64;;' "$host"
         grep -q 'aarch64) HOST_ARCH=x86_64' "$host" || return 1
     fi
-    mkdir -p "$ndk/prebuilt/linux-x86_64/bin"
+    # ndk-build invokes this interpreter to read AndroidManifest.xml and generate compile_commands.json.
+    # Some NDKs ship x86-64 Python here, others have no interpreter and fall back to a missing "python".
+    [ -x /usr/bin/python3 ] && [ -x /usr/bin/make ] || return 1
+    mkdir -p "$ndk/prebuilt/linux-x86_64/bin" "$toolchain/python3/bin"
     ln -sfn /usr/bin/make "$ndk/prebuilt/linux-x86_64/bin/make"
+    ln -sfn /usr/bin/python3 "$toolchain/python3/bin/python3"
+    "$toolchain/python3/bin/python3" -c 'import json, xml.etree.ElementTree'
     local tmp
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -69,7 +74,8 @@ WRAPPER
 android_ndk_ready() {
     local ndk=$1
     [ -f "$ndk/source.properties" ] && [ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] &&
-        { [ "$(uname -m)" = x86_64 ] || [ -s "$ndk/.antigem-llvm" ]; }
+        { [ "$(uname -m)" = x86_64 ] || { [ -s "$ndk/.antigem-llvm" ] &&
+            [ "$(readlink "$ndk/toolchains/llvm/prebuilt/linux-x86_64/python3/bin/python3")" = /usr/bin/python3 ]; }; }
 }
 
 # The list is checked in full before fetching tools or changing the SDK. No arbitrary
