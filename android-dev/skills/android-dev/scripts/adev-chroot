@@ -1,5 +1,5 @@
 #!/bin/bash
-# AntiGem · run a command with the Android tools on PATH in AntiGem's Ubuntu chroot: java, sdkmanager, gradle
+# AntiGem · run a command with the Android tools on PATH in the selected AntiGem Linux environment: java, sdkmanager, gradle
 # (through ./gradlew), flutter, dart, node, npm, npx, adb, fastboot. Everything already runs right here (no container);
 # this only sets JAVA_HOME, ANDROID_HOME and PATH.
 #
@@ -13,7 +13,7 @@ SDK=/opt/antigem/android-sdk
 case "$(uname -m)" in x86_64) DEB_ARCH=amd64 ;; *) DEB_ARCH=arm64 ;; esac
 
 if [ ! -e "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" ]; then
-    echo "adev: the Android SDK is not installed in this Ubuntu (AntiGem Settings → Android Development)." >&2
+    echo "adev: the Android SDK is not installed in this system (AntiGem Settings → Packages and tools)." >&2
     exit 1
 fi
 

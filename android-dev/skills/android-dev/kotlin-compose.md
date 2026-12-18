@@ -41,7 +41,7 @@ Components dependency; Compose's `MaterialTheme` styles the UI.
 - Permissions go in `AndroidManifest.xml`; ask for dangerous ones at run time
   (`rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())`).
 - Compare `compileSdk` and `compileSdkMinor` with installed platform revisions. Select missing packages explicitly
-  in Settings → Android Development (`setup.md`). Android 37.0 and 37.1 are separate packages.
+  in Settings → Packages and tools (`setup.md`). Android 37.0 and 37.1 are separate packages.
 
 ## Java or XML views instead of Compose
 

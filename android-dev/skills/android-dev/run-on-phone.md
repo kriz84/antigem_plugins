@@ -9,7 +9,7 @@ termux-open ~/AndroidProjects/notes/app/build/outputs/apk/debug/app-debug.apk
 AntiGem opens Android's package installer; the user taps Install. The first time Android asks to allow AntiGem to
 install apps. Tell the user to confirm on screen. You cannot start the app or read its logs this way.
 
-Settings → Android Development also has Install buttons for its test apps.
+Settings → Packages and tools also has Install buttons for its test apps.
 
 ## With adb (install, start, logs, screenshots)
 

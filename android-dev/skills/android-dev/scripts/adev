@@ -15,7 +15,7 @@ C="${ADEV_CONTAINER:-ubuntu}"
 SDK=/root/android-sdk
 
 if [ ! -d "$P/var/lib/proot-distro/containers/$C/rootfs/usr" ]; then
-    echo "adev: the '$C' container is not installed (AntiGem Settings → Android Development, or: bash $P/share/antigem-android/android-setup.sh help)." >&2
+    echo "adev: the '$C' container is not installed (AntiGem Settings → Packages and tools, or: bash $P/share/antigem-android/android-setup.sh help)." >&2
     exit 1
 fi
 

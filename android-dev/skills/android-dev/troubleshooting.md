@@ -4,7 +4,7 @@ Read the first error of a failed build (`What went wrong`, `e:` lines, `error:`)
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| `adev: command not found` | the launcher step is missing | `bash $PREFIX/share/antigem-android/android-setup.sh launcher` (or Settings → Android Development) |
+| `adev: command not found` | the launcher step is missing | `bash $PREFIX/share/antigem-android/android-setup.sh launcher` (or Settings → Packages and tools) |
 | `SDK location not found` / `ANDROID_HOME` not set | the build ran outside `adev` | run it through `adev`; or write `sdk.dir=/root/android-sdk` to the project's `local.properties` |
 | `Server returned HTTP response code: 5xx` downloading `gradle-…-bin.zip` | GitHub (where services.gradle.org redirects) is having trouble | run the build again later; or `bash $S/android-setup.sh gradle-dist <project dir>` (curl with retries). If GitHub stays down, add `--mirror <url>` with a Gradle mirror the user agrees to; the zip must match Gradle's official checksum or it is refused |
 | `AAPT2 … Daemon startup failed`, `aapt2 … Syntax error`, `Exec format error` for aapt2 | Gradle uses Google's x86_64 aapt2 | check `/root/.gradle/gradle.properties` has `android.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2` (fresh SDK setup writes it); a project's own `gradle.properties` must not set another one; `pkg install aapt2` if Termux's is missing |

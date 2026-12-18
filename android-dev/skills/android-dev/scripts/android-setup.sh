@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # AntiGem · Android development setup (Kotlin / Jetpack Compose, Flutter, React Native) for Termux + proot-distro
-# Ubuntu. AntiGem's Settings → Android Development runs these steps; you (or an agent) can run them in the terminal.
+# Ubuntu. AntiGem's Settings → Packages and tools runs these steps; you (or an agent) can run them in the terminal.
 #
 #   bash android-setup.sh help                list the steps
 #   bash android-setup.sh packages ...        install a reviewed list of SDK package IDs
@@ -14,7 +14,7 @@ say() { printf '==> %s\n' "$*"; }
 ok() { printf '✓ %s\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
-# Where the tools run. In AntiGem's terminal (Termux): a proot-distro Ubuntu container. In AntiGem's Ubuntu chroot
+# Where the tools run. In AntiGem's terminal (Termux): a proot-distro Ubuntu container. In the selected Linux system
 # (rooted phones): that Ubuntu itself, no container. There AntiGem runs this script inside the chroot as root with
 # ANTIGEM_RUNTIME=chroot and ANTIGEM_USER=<the chroot's user>: the tools go to /opt/antigem, the commands to
 # /usr/local/bin, Gradle's settings and the projects to the user's home, and the SDK and Flutter belong to the user
@@ -34,10 +34,10 @@ fi
 RUNTIME="${ANTIGEM_RUNTIME:-$HOST}"
 case "$RUNTIME" in
     chroot | termux) ;;
-    *) die "Unknown ANTIGEM_RUNTIME '$RUNTIME': use chroot (AntiGem's Ubuntu chroot) or termux (proot-distro container)" ;;
+    *) die "Unknown ANTIGEM_RUNTIME '$RUNTIME': use chroot (the selected Linux system) or termux (proot-distro container)" ;;
 esac
-[ "$RUNTIME" = chroot ] && [ "$HOST" = termux ] && die "ANTIGEM_RUNTIME=chroot, but this is Termux (AntiGem's own environment), not the Ubuntu chroot. Run it inside the chroot, or without ANTIGEM_RUNTIME here to use the proot container."
-[ "$RUNTIME" = termux ] && [ "$HOST" = chroot ] && die "ANTIGEM_RUNTIME=termux, but this is the Ubuntu chroot. Run it here as: sudo env ANTIGEM_RUNTIME=chroot bash $0 ${*:-help}"
+[ "$RUNTIME" = chroot ] && [ "$HOST" = termux ] && die "ANTIGEM_RUNTIME=chroot, but this is Termux. Run it inside the chroot, or without ANTIGEM_RUNTIME here to use the proot container."
+[ "$RUNTIME" = termux ] && [ "$HOST" = chroot ] && die "ANTIGEM_RUNTIME=termux, but this is the selected Linux system. Run it here as: sudo env ANTIGEM_RUNTIME=chroot bash $0 ${*:-help}"
 C="${ADEV_CONTAINER:-ubuntu}"
 IMAGE="${ADEV_IMAGE:-ubuntu:24.04}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +45,7 @@ FILES="files.json android-setup.sh android-toolchain.sh adev adev-new adev-chroo
 # shellcheck source=android-toolchain.sh
 source "$HERE/android-toolchain.sh" || die "Update all Android setup files together."
 if [ "$RUNTIME" = chroot ]; then
-    [ "$(id -u)" = 0 ] || die "In the Ubuntu chroot this script runs as root: sudo env ANTIGEM_RUNTIME=chroot bash $0 ${*:-help}"
+    [ "$(id -u)" = 0 ] || die "In the selected Linux system this script runs as root: sudo env ANTIGEM_RUNTIME=chroot bash $0 ${*:-help}"
     U="${ANTIGEM_USER:-${SUDO_USER:-}}"
     UH=""
     [ -n "$U" ] && UH=$(getent passwd "$U" | cut -d: -f6)
@@ -120,7 +120,7 @@ give_user() {
 
 TERMUX_UPDATED=""
 termux_install() {
-    [ "$RUNTIME" = chroot ] && die "Termux packages ($*) are not used in the Ubuntu chroot"
+    [ "$RUNTIME" = chroot ] && die "Termux packages ($*) are not used in the selected Linux system"
     dpkg --configure -a >/dev/null 2>&1   # finishes an install that was stopped half way
     if [ -z "$TERMUX_UPDATED" ]; then apt-get update -q || die "apt-get update failed in Termux (check the network, or run: pkg upgrade)"; TERMUX_UPDATED=1; fi
     # shellcheck disable=SC2086
@@ -133,7 +133,7 @@ ubuntu_install() {
     need_container
     local update=""
     [ -z "$IN_UPDATED" ] && update="apt-get update -q && "
-    inside "dpkg --configure -a >/dev/null 2>&1; ${update}apt-get install -y -q --no-install-recommends $KEEP $*" || die "Could not install $* in Ubuntu"
+    inside "dpkg --configure -a >/dev/null 2>&1; ${update}apt-get install -y -q --no-install-recommends $KEEP $*" || die "Could not install $* with APT"
     IN_UPDATED=1
 }
 
@@ -145,7 +145,7 @@ need_in() { # need_in <path inside the container> <step that provides it>
 
 step_container() {
     if [ "$RUNTIME" = chroot ]; then
-        ok "The Android tools install straight into AntiGem's Ubuntu chroot: $(grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d'"' -f2)"
+        ok "The Android tools install straight into the selected Linux system: $(grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d'"' -f2)"
         return 0
     fi
     command -v proot-distro >/dev/null 2>&1 || termux_install proot-distro
@@ -164,7 +164,7 @@ step_container() {
 
 step_base() {
     # zip/unzip/xz/git: Flutter; python3: some Gradle and npm scripts; binutils: native object tools
-    say "Installing base tools in Ubuntu (curl, git, zip, unzip, xz, Python, binutils, procps)…"
+    say "Installing base tools in this system (curl, git, zip, unzip, xz, Python, binutils, procps)…"
     ubuntu_install ca-certificates curl xz-utils procps file zip unzip python3 git binutils
     ok "Base tools installed"
 }
@@ -256,7 +256,7 @@ unset _ag_dir
 export PATH
 PROFILE
 fi
-" || die "Cannot configure the Android tools in Ubuntu"
+" || die "Cannot configure the Android tools in this system"
     give_user "$GH/gradle.properties" "$GH/init.d/antigem-arm64.gradle"
     if [ "$RUNTIME" = chroot ] && [ -n "$U" ]; then chown "$U" "$GH" "$GH/init.d"; fi
 }
@@ -377,7 +377,7 @@ step_packages() {
     # the chroot Ubuntu's own arm64 build (package aapt) is used.
     if [ "$RUNTIME" = chroot ]; then
         [ -x "$AAPT2" ] || ubuntu_install aapt
-        "$AAPT2" version >/dev/null 2>&1 || die "Ubuntu's aapt2 ($AAPT2) does not run"
+        "$AAPT2" version >/dev/null 2>&1 || die "The system aapt2 ($AAPT2) does not run"
     else
         [ -x "$AAPT2" ] || termux_install aapt2
         "$AAPT2" version >/dev/null 2>&1 || die "Termux's aapt2 does not run: try 'pkg upgrade' in the terminal"
@@ -411,7 +411,7 @@ android_prepare_cmake '$SDK/cmake/$version' '$version'" || die "CMake $version c
                     # Google's Linux zipalign is x86-64. Adapt only the selected directory.
                     if ! inside "test -x '$ZIPALIGN'"; then ubuntu_install zipalign; fi
                     inside "test -x '$ZIPALIGN' && ln -sfn '$ZIPALIGN' '$SDK/build-tools/$version/zipalign'" ||
-                        die "Cannot prepare Ubuntu zipalign for $id"
+                        die "Cannot prepare system zipalign for $id"
                 fi
                 ;;
             platform-tools)
@@ -442,7 +442,7 @@ has_ready_ndk() {
 step_flutter() {
     need_in /usr/bin/git base
     need_in "$SDK/cmdline-tools/latest/lib/sdkmanager-classpath.jar" sdk
-    say "Installing Flutter (stable channel) in Ubuntu: about 1.5 GB with the Android engine files…"
+    say "Installing Flutter (stable channel), about 1.5 GB with the Android engine files…"
     inside "
 set -e
 mkdir -p $T
@@ -497,10 +497,10 @@ step_flutter_release() {
     need_in $T/flutter/bin/cache/dart-sdk/bin/dart flutter
     if [ "$RUNTIME" = chroot ]; then
         # no proot here, so Ubuntu's own qemu-user runs it (it crashes only under proot)
-        say "Installing qemu-user and the x86-64 C library (Ubuntu), for Flutter release and profile builds…"
+        say "Installing qemu-user and the x86-64 C library for Flutter release and profile builds…"
         ubuntu_install qemu-user libc6-amd64-cross
     else
-        say "Installing qemu (Termux) and the x86-64 C library (Ubuntu), for Flutter release and profile builds…"
+        say "Installing qemu (Termux) and the x86-64 C library for Flutter release and profile builds…"
         termux_install qemu-user-x86-64
         ubuntu_install libc6-amd64-cross
     fi
@@ -535,7 +535,7 @@ chmod 755 $T/adev-bin/flutter
 
 step_node() {
     need_in /usr/bin/curl base
-    say "Installing Node.js $NODE_MAJOR with nvm $NVM_VERSION in Ubuntu (the same Node.js REA uses)…"
+    say "Installing Node.js $NODE_MAJOR with nvm $NVM_VERSION (the same Node.js REA uses)…"
     inside "
 set -e
 export NVM_DIR=$NVM_HOME
@@ -586,7 +586,7 @@ step_launcher() {
 
 step_adb() {
     if [ "$RUNTIME" = chroot ]; then
-        say "Installing adb and fastboot (Ubuntu's packages) to install and debug apps on this phone…"
+        say "Installing adb and fastboot from APT to install and debug apps on this phone…"
         ubuntu_install adb fastboot
         if [ -d "$SDK/platform-tools" ]; then
             ln -sf /usr/bin/adb "$SDK/platform-tools/adb"
@@ -774,12 +774,12 @@ step_clean_cache() {
 usage() {
     cat <<EOF
 AntiGem Android development setup. In AntiGem's terminal the tools run in the proot-distro container '$C'
-($IMAGE), shared with REA; in AntiGem's Ubuntu chroot they run in the chroot itself (tools and the SDK in
-/opt/antigem, adev and adev-new in /usr/local/bin, Ubuntu's arm64 aapt2, adb, fastboot and qemu-user).
+($IMAGE), shared with REA; in the selected Linux system they run directly there (tools and the SDK in
+/opt/antigem, adev and adev-new in /usr/local/bin, the Linux distribution's arm64 aapt2, adb, fastboot and qemu-user).
 
 Usage: bash android-setup.sh STEP [STEP...]
-       sudo env ANTIGEM_RUNTIME=chroot bash android-setup.sh STEP [STEP...]   (in the Ubuntu chroot; AntiGem's Settings →
-                                                                         Android Development does this for you)
+       sudo env ANTIGEM_RUNTIME=chroot bash android-setup.sh STEP [STEP...]   (in the selected Linux system; AntiGem's Settings →
+                                                                         Packages and tools does this for you)
 
 Versioned packages (review the IDs and licenses first)
   packages --confirm --accept-licenses [--migrate] [--repair] [--channel=0] 'platforms;android-36' 'build-tools;36.0.0'
@@ -789,14 +789,14 @@ Versioned packages (review the IDs and licenses first)
   --migrate backs up AntiGem's old Gradle init script and removes its global NDK override.
 
 Steps (each can be rerun to repair or update)
-  container   proot-distro and the Ubuntu 24.04 container (in the Ubuntu chroot: nothing to install)
-  base        curl, git, zip, unzip, xz, Python in Ubuntu
+  container   proot-distro and the Ubuntu 24.04 container (in the selected Linux system: nothing to install)
+  base        curl, git, zip, unzip, xz, Python from APT
   launcher    the adev (run a command with the tools) and adev-new (new project) commands
   flutter     Flutter stable + its Android engine files
-  flutter-release  qemu-user (Termux's; in the chroot Ubuntu's) + Ubuntu's x86-64 C library: Flutter release / profile builds (gen_snapshot is
+  flutter-release  qemu-user (Termux's; in Linux via APT) + the x86-64 C library: Flutter release / profile builds (gen_snapshot is
               x86-64 only; it runs emulated, a few minutes per build)
   node        Node.js $NODE_MAJOR through nvm (React Native, Expo)
-  adb         adb in Termux (in the chroot: Ubuntu's adb and fastboot, no sudo needed), to install apps on this phone
+  adb         adb in Termux (in Linux via APT with fastboot), to install apps on this phone
 
 Other
   gradle-dist [DIR|VERSION] [--mirror URL]   fetch a project's Gradle zip into the wrapper cache (when the

@@ -1,10 +1,16 @@
 # Android tools on the phone
 
-In Settings → Android Development choose the runtime, inspect the environment and compare each module to its
-installed packages. Show the user the exact package IDs, Ubuntu packages, license texts and download sizes before
+In Settings → Packages and tools choose a system, inspect the environment and compare each module to its
+installed packages. Show the user the exact package IDs, APT packages, license texts and download sizes before
 installing anything. An installed SDK can still lack a particular platform, NDK, CMake or Build-Tools revision.
 
 ## Where setup runs
+
+- Choose a managed Ubuntu or Debian guest under Droidspaces to install tools there. This keeps the current
+  IDE workspace, sessions and default Linux unchanged. Use the guest's account and enter the password only at
+  the sudo prompt. Run **Prepare system and refresh APT** first if the JDK list is empty. The versions available
+  for Linux dependencies such as OpenJDK, Clang, LLD and LLVM depend on the target's package index.
+  The bundled setup uses `ANTIGEM_RUNTIME=chroot` inside the guest, with `ANTIGEM_USER` set to its own account.
 
 - In the Ubuntu chroot the installer runs as root. The SDK lives under `/opt/antigem/android-sdk`, scripts under
   `/opt/antigem/share/antigem-android` and Gradle settings under the selected user's home. Use
